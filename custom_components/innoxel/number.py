@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberMode
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory, UnitOfTemperature
@@ -7,6 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .soap_client import ROOM_SENSOR_CALIBRATION_MAX, ROOM_SENSOR_CALIBRATION_MIN
 from .const import (
     CONF_ENABLE_COOLING,
     DOMAIN,
@@ -45,6 +48,10 @@ async def async_setup_entry(
         for spec in _SETPOINTS
         if cooling or not spec[3]
     ]
+    entities += [
+        InnoxelRoomSensorCalibration(slow, client, entry.entry_id, idx, name)
+        for idx, name in sorted(coordinator.room_sensor_modules.items())
+    ]
     async_add_entities(entities)
 
 
@@ -78,3 +85,51 @@ class InnoxelRoomClimateSetpoint(CoordinatorEntity, NumberEntity):
     async def async_set_native_value(self, value: float) -> None:
         await self._client.set_room_climate_value(self._idx, self._soap_field, value)
         await self.coordinator.async_request_refresh()
+
+
+class InnoxelRoomSensorCalibration(CoordinatorEntity, NumberEntity):
+    """Calibration of the room temperature sensor in a push-button unit.
+
+    The value is added to what the sensor measures: -3.0 makes the unit show
+    three kelvin less. It is stored in the unit itself, as when it is set in
+    the master's web app (list of bus devices, In modules, sensor calibration).
+    """
+
+    _attr_native_unit_of_measurement = "K"
+    _attr_native_min_value = ROOM_SENSOR_CALIBRATION_MIN
+    _attr_native_max_value = ROOM_SENSOR_CALIBRATION_MAX
+    _attr_native_step = 0.1
+    _attr_mode = NumberMode.BOX
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_icon = "mdi:thermometer-check"
+
+    def __init__(self, coordinator, client, entry_id, idx, room_name):
+        super().__init__(coordinator)
+        self._attr_device_info = coordinator.device_info
+        self._idx = idx
+        self._client = client
+        self._attr_name = f"{room_name} Fühler-Kalibrierung"
+        self._attr_unique_id = f"innoxel_{entry_id}_in_{idx}_room_temperature_calibration"
+
+    def _sensor(self) -> dict:
+        return (self.coordinator.data or {}).get("roomsensors", {}).get(self._idx, {})
+
+    @property
+    def available(self) -> bool:
+        return super().available and "calibration" in self._sensor()
+
+    @property
+    def native_value(self) -> float | None:
+        return self._sensor().get("calibration")
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        """What the sensor shows with this calibration, and which unit it is."""
+        return {"temperature": self._sensor().get("temperature"), "module": self._idx}
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self._client.set_room_sensor_calibration(self._idx, round(value, 1))
+        # the unit takes a moment to store the value and measure with it
+        await asyncio.sleep(2)
+        await self.coordinator.async_request_refresh()
+

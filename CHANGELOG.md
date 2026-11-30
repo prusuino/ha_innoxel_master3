@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.0 — 2026-11-30
+
+- **New: calibrate the room temperature sensors.** Every push-button unit with a built-in room temperature sensor gets a number entity *… Fühler-Kalibrierung* in the device's Configuration group: the correction in kelvin that the unit adds to what it measures, readable and adjustable in steps of 0.1 K, with the corrected temperature as an attribute. It is the same setting as *sensor calibration* in the master's web app and is stored in the unit itself. Nothing changes for existing entities. See *Calibrating the room sensors* in the README.
+
 ## 1.9.0 — 2026-11-22
 
 - **Diagnostics download.** The entry's menu under *Settings → Devices & services* offers *Download diagnostics*: the versions of the master, the modules and channels read from its configuration, how covers were matched to their virtual input channels, what the two polls last returned and the entities with their current state. Host, user name, password, MAC address, UUID and the location stored in the master are redacted. The bug report form asks for the file.

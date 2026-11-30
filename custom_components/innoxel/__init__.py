@@ -133,6 +133,8 @@ class InnoxelCoordinator(DataUpdateCoordinator):
         self._reload_scheduled = False
         self.time_switch_modules: dict[int, str] = {}
         self.room_climate_modules: dict[int, str] = {}
+        # push-button units with a room temperature sensor: index -> name
+        self.room_sensor_modules: dict[int, str] = {}
 
     async def _async_update_data(self) -> dict:
         try:
@@ -246,6 +248,7 @@ class InnoxelCoordinator(DataUpdateCoordinator):
 
         # Pass 1: collect all module info and raw InModule auf/ab channels
         raw_in: dict = {}
+        sensor_units: dict[int, str] = {}
         for mod in root.findall(".//u:module", ns):
             mod_class = mod.get("class")
             mod_idx = int(mod.get("index"))
@@ -273,6 +276,13 @@ class InnoxelCoordinator(DataUpdateCoordinator):
                     "description": mod.get("description", ""),
                     "channels": channels,
                 }
+
+            if mod_class == "masterInModule":
+                sensor = mod.find("u:optionRoomTemperatureSensor", ns)
+                if sensor is not None and sensor.get("onModule") == "enabled":
+                    # named after the unit's first key, which names the room
+                    first = channels[min(channels)] if channels else ""
+                    sensor_units[mod_idx] = first or mod.get("name") or f"Taster {mod_idx}"
 
         # Pass 2: fuzzy-match each OutModule cover to best InModule channel pair
         in_map: dict = {}
@@ -340,6 +350,17 @@ class InnoxelCoordinator(DataUpdateCoordinator):
             raise
         except Exception as exc:
             _LOGGER.warning("RoomClimate discovery failed: %s", exc)
+
+        # Pass 5: room sensors of the push-button units. Only those the master
+        # answers with a calibration are kept (older firmware does not know it).
+        if sensor_units:
+            try:
+                answered = await self.client.get_room_sensor_state(sorted(sensor_units))
+                self.room_sensor_modules = {idx: sensor_units[idx] for idx in sorted(answered)}
+            except InnoxelAuthError:
+                raise
+            except Exception as exc:
+                _LOGGER.debug("Room sensor discovery skipped: %s", exc)
 
         _LOGGER.debug(
             "Identity loaded: %d modules, %d timeswitches, %d covers matched, %d roomclimate, %d blind",
@@ -439,6 +460,11 @@ class InnoxelSlowCoordinator(DataUpdateCoordinator):
                 roomclimate = await self.client.get_room_climate_state(
                     list(self._fast.room_climate_modules)
                 )
+            roomsensors: dict = {}
+            if self._fast.room_sensor_modules:
+                roomsensors = await self.client.get_room_sensor_state(
+                    list(self._fast.room_sensor_modules)
+                )
         except InnoxelAuthError as exc:
             raise ConfigEntryAuthFailed(f"Innoxel rejected the credentials: {exc}") from exc
         except InnoxelClientClosed:
@@ -476,6 +502,7 @@ class InnoxelSlowCoordinator(DataUpdateCoordinator):
             "weather": weather,
             "timeswitch": timeswitch,
             "roomclimate": roomclimate,
+            "roomsensors": roomsensors,
             "devicestatus": self._cached_devicestatus,
         }
 

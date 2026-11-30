@@ -22,6 +22,12 @@ _MAX_WORKERS = 3
 _LOGGER = logging.getLogger(__name__)
 
 
+# Range the calibration of a room sensor is accepted in (kelvin). The sensors
+# read a few kelvin too high from the warmth of the electronics and the wall.
+ROOM_SENSOR_CALIBRATION_MIN = -15.0
+ROOM_SENSOR_CALIBRATION_MAX = 15.0
+
+
 class InnoxelAuthError(Exception):
     """The master rejected the credentials (HTTP 401 after the digest handshake)."""
 
@@ -356,6 +362,66 @@ class InnoxelSoapClient:
             "<u:thermostat>"
             f'<u:{field} value="{temperature:.1f}"/>'
             "</u:thermostat>"
+            "</u:module>"
+            "</u:moduleList>"
+        )
+        await self._post("setState", body)
+
+    async def get_room_sensor_state(self, indices: list[int]) -> dict[int, dict]:
+        """Temperature and calibration of the push-button units with a room sensor.
+
+        The sensor sits in the unit itself (masterInModule); the room climate
+        module only reports the calibrated mean. A unit whose sensor is not
+        in use answers noxnetError 807 and is left out.
+        """
+        if not indices:
+            return {}
+        body = (
+            "<u:moduleList>"
+            + "".join(
+                f'<u:module class="masterInModule" index="{i}">'
+                "<u:roomTemperature/><u:roomTemperatureCalibration/>"
+                "</u:module>"
+                for i in indices
+            )
+            + "</u:moduleList>"
+        )
+        root = ET.fromstring(await self._post("getState", body))
+        ns = {"u": SOAP_NS}
+        result: dict[int, dict] = {}
+        for mod in root.findall(".//u:module", ns):
+            if mod.get("class") != "masterInModule":
+                continue
+            data: dict = {}
+            for key, elem in (
+                ("temperature", "roomTemperature"),
+                ("calibration", "roomTemperatureCalibration"),
+            ):
+                el = mod.find(f"u:{elem}", ns)
+                try:
+                    data[key] = float(el.get("value")) if el is not None else None
+                except (TypeError, ValueError):
+                    data[key] = None
+            if data["temperature"] is None or data["calibration"] is None:
+                continue
+            try:
+                result[int(mod.get("index"))] = data
+            except (TypeError, ValueError):
+                continue
+        return result
+
+    async def set_room_sensor_calibration(self, index: int, offset: float) -> None:
+        """Write the calibration (in kelvin) of a push-button unit's room sensor.
+
+        The same request the master's own web app sends from its sensor
+        calibration view. The master stores the value in the unit.
+        """
+        if not ROOM_SENSOR_CALIBRATION_MIN <= offset <= ROOM_SENSOR_CALIBRATION_MAX:
+            raise ValueError(f"Calibration out of range: {offset}")
+        body = (
+            "<u:moduleList>"
+            f'<u:module class="masterInModule" index="{index}">'
+            f'<u:roomTemperatureCalibration unit="K" value="{offset:.1f}"/>'
             "</u:module>"
             "</u:moduleList>"
         )

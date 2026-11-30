@@ -22,7 +22,7 @@ A native Home Assistant custom integration for the **Innoxel Master 3** home aut
 - **Nothing to map by hand**: channels, names and rooms are read from the master's own configuration, and a new upload from the INNOXEL Setup software is picked up automatically.
 - **Blinds that travel all the way**: a cover triggers the matching virtual input channel, so one command is a full run to the end position instead of a short jog; Motor G2 blinds with position and tilt are supported experimentally.
 - **Switches, time switches and dimmers**: outputs are polled every second, everything else every ten seconds.
-- **Room climate**: a climate entity per room, the setback temperatures as numbers, optional cooling.
+- **Room climate**: a climate entity per room, the setback temperatures as numbers, optional cooling, and the calibration of the room sensors.
 - **Weather station and master diagnostics**: temperature, wind, sun brightness east/south/west, twilight and rain, plus the master's voltages, CPU temperatures and uptime.
 - **Stable entity ids**: the same in every Home Assistant language.
 - **Set up in a minute**: the master is found on the network (SSDP), you only add the credentials; a re-authentication prompt when they change; German, English, French and Italian.
@@ -47,6 +47,7 @@ Protocol details were informed by the community reference project [matthsc/innox
 | `binary_sensor` | `masterOutModule` — every `"In 8 / Out 8"` module at any index (their out channels are status LEDs), plus other output modules from index 45 on whose description contains neither `"Switch"` nor `"Virtuell"` | Physical output status, read-only |
 | `climate` + `sensor` + `binary_sensor` | `masterRoomClimateModule` | Target/actual temperature, valve open state, firmware-reported heating/cooling action, thermostat alarm (diagnostic) |
 | `number` | `masterRoomClimateModule` | Adjustable night-setback and absence-setback temperatures per room; optional cooling setpoint and cooling setbacks (enable via the integration options if your system actively cools) |
+| `number` | `masterInModule` | **Sensor calibration**: one number per push-button unit with a built-in room temperature sensor — the correction in kelvin that the unit adds to what it measures. See [Calibrating the room sensors](#calibrating-the-room-sensors) |
 | `sensor` + `binary_sensor` (diagnostics) | `getDeviceStateList` | Master hardware health: supply/CPU/backup-battery/key-matrix voltages, CPU temperatures, uptime, serial error counters, CAN/Com bus supply states (as problem sensors). These entities become unavailable when the diagnostics read keeps failing, see [Polling](#polling) |
 | `sensor` (diagnostics, "Diagnose Geräteinfo") | `getDeviceIdentityList` + `getDeviceVersionList` | Master identity, read once at startup: state is the location name (falls back to the model); attributes carry model, manufacturer, MAC address, UUID, location, installation details, firmware and hardware version |
 
@@ -67,6 +68,16 @@ The **Configure** dialog (**Settings → Devices & Services → Innoxel Master 3
 If the master rejects the stored credentials (for example after the password was changed on the master first), the integration stops polling and Home Assistant shows a **Re-authenticate** prompt on the integration card. Enter the current username and password there — they are verified against the master, stored, and the integration reloads. Nothing else needs to be re-added.
 
 Cooling controls (cooling setpoint, cooling night/absence setbacks) are **off by default**, since most Innoxel installations only heat. Enable them in the setup dialog or later via the same Configure dialog — the entities appear/disappear automatically.
+
+## Calibrating the room sensors
+
+The room temperature is measured by a sensor inside an Innoxel push-button unit. Depending on where the unit is mounted, the sensor reads too high or too low: the electronics warm it, and the wall behind it has a temperature of its own. Innoxel therefore lets you calibrate each sensor — a correction in kelvin that the unit adds to its measurement. The master's web app has this under *List of bus devices → In modules → sensor calibration* ([Innoxel's instructions](https://quibion.freshdesk.com/support/solutions/articles/47001280941-temperaturf%C3%BChler-kalibrieren)).
+
+The integration finds the push-button units with an active room temperature sensor and adds a number entity for each, named after the unit's first key (which usually names the room) followed by *Fühler-Kalibrierung*. It shows the correction stored in the unit and writes a new one, in steps of 0.1 K; the attribute `temperature` shows what the sensor reports with it. The entities are in the device's *Configuration* group.
+
+How to use it: put a reference thermometer next to the unit (Innoxel recommends about 10 cm away at the same height, and five minutes of patience), compare it with the attribute `temperature`, and change the number by the difference. A sensor that shows 21.3 °C where the reference shows 20.4 °C needs 0.9 K less: from −3.0 to −3.9. The unit takes a few seconds to store the value.
+
+The value is written into the unit, exactly as the web app does it — it changes what the Innoxel system itself measures and regulates with, not only what Home Assistant shows. Units whose sensor is switched off in the configuration get no entity. Humidity sensors can be calibrated in the web app only.
 
 ## Cover behavior
 
@@ -191,7 +202,7 @@ only the owner can start it.
 Two independent pollers talk to the master (`SCAN_INTERVAL` and `SLOW_SCAN_INTERVAL` in `const.py`):
 
 - **Fast, every second:** output, dim and Motor G2 blind module state — switches, lights, covers and output status binary sensors. Fast enough for responsive UI feedback on physical button presses elsewhere in the house.
-- **Slow, every 10 seconds:** weather station, time switches, room climate (one request per thermostat) and the hardware diagnostics (`getDeviceStateList`). The slow poll runs on its own schedule; the one-second poll never waits for it.
+- **Slow, every 10 seconds:** weather station, time switches, room climate (one request per thermostat), the room sensors of the push-button units (one request for all) and the hardware diagnostics (`getDeviceStateList`). The slow poll runs on its own schedule; the one-second poll never waits for it.
 
 A failing diagnostics call never breaks the other updates: weather, time switch and room climate entities keep updating. The diagnostics entities themselves (voltages, CPU temperatures, uptime, serial errors, bus supply states) show the last successful reading for up to 60 seconds (six slow polls) and then become **unavailable** instead of presenting stale values; they come back with the next successful read.
 
