@@ -8,6 +8,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.innoxel.number import InnoxelRoomSensorCalibration
 from custom_components.innoxel.soap_client import InnoxelSoapClient
@@ -77,6 +78,23 @@ async def test_a_calibration_out_of_range_is_not_sent(offset: float) -> None:
     post.assert_not_awaited()
 
 
+@pytest.mark.parametrize("answer", [{54: {"temperature": 21.3, "calibration": -3.0}}, {}])
+async def test_a_value_the_unit_does_not_keep_is_reported(answer: dict) -> None:
+    """The master acknowledges the request, the unit keeps its old value."""
+    coordinator = _Coordinator({"roomsensors": {54: {"temperature": 21.3, "calibration": -3.0}}})
+    soap = client()
+    entity = InnoxelRoomSensorCalibration(coordinator, soap, "entry1", 54, "Room")
+    with (
+        patch.object(soap, "set_room_sensor_calibration", AsyncMock()),
+        patch.object(soap, "get_room_sensor_state", AsyncMock(return_value=answer)),
+        patch("custom_components.innoxel.number.asyncio.sleep", AsyncMock()),
+        pytest.raises(HomeAssistantError, match="did not keep the calibration"),
+    ):
+        await entity.async_set_native_value(-3.9)
+    # the entity shows what the unit really holds
+    coordinator.async_request_refresh.assert_awaited_once()
+
+
 class _Coordinator:
     """What the entity needs of the slow coordinator."""
 
@@ -101,9 +119,15 @@ async def test_the_number_shows_and_sets_the_calibration() -> None:
     assert entity.extra_state_attributes == {"temperature": 21.3, "module": 54}
     assert (entity.native_min_value, entity.native_max_value, entity.native_step, entity.native_unit_of_measurement) == (-15.0, 15.0, 0.1, "K")
 
-    with patch.object(soap, "set_room_sensor_calibration", AsyncMock()) as write, patch("custom_components.innoxel.number.asyncio.sleep", AsyncMock()):
+    kept = AsyncMock(return_value={54: {"temperature": 20.4, "calibration": -3.9}})
+    with (
+        patch.object(soap, "set_room_sensor_calibration", AsyncMock()) as write,
+        patch.object(soap, "get_room_sensor_state", kept),
+        patch("custom_components.innoxel.number.asyncio.sleep", AsyncMock()),
+    ):
         await entity.async_set_native_value(-3.94)
     write.assert_awaited_once_with(54, -3.9)
+    kept.assert_awaited_once_with([54])
     coordinator.async_request_refresh.assert_awaited_once()
 
     # a unit that no longer answers: unavailable instead of an old value

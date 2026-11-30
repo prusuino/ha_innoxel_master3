@@ -6,6 +6,7 @@ from homeassistant.components.number import NumberDeviceClass, NumberEntity, Num
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory, UnitOfTemperature
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -87,6 +88,10 @@ class InnoxelRoomClimateSetpoint(CoordinatorEntity, NumberEntity):
         await self.coordinator.async_request_refresh()
 
 
+# Seconds between writing a calibration and reading it back.
+CALIBRATION_SETTLE_SECONDS = 4
+
+
 class InnoxelRoomSensorCalibration(CoordinatorEntity, NumberEntity):
     """Calibration of the room temperature sensor in a push-button unit.
 
@@ -128,8 +133,20 @@ class InnoxelRoomSensorCalibration(CoordinatorEntity, NumberEntity):
         return {"temperature": self._sensor().get("temperature"), "module": self._idx}
 
     async def async_set_native_value(self, value: float) -> None:
-        await self._client.set_room_sensor_calibration(self._idx, round(value, 1))
+        wanted = round(value, 1)
+        await self._client.set_room_sensor_calibration(self._idx, wanted)
         # the unit takes a moment to store the value and measure with it
-        await asyncio.sleep(2)
+        await asyncio.sleep(CALIBRATION_SETTLE_SECONDS)
+        stored = (await self._client.get_room_sensor_state([self._idx])).get(self._idx, {}).get("calibration")
         await self.coordinator.async_request_refresh()
+        if stored is None or abs(stored - wanted) > 0.05:
+            # The master acknowledges the request and the unit then keeps its
+            # old value: Innoxel names a wrong push-button type in the Setup
+            # configuration as the cause; a login without the right to
+            # calibrate looks the same.
+            raise HomeAssistantError(
+                f"The push-button unit did not keep the calibration: it shows {stored} K instead of {wanted} K. "
+                "Innoxel names a wrong push-button type in the Setup configuration as the cause of a value that "
+                "jumps back; also check that the Home Assistant login on the master may change settings."
+            )
 
