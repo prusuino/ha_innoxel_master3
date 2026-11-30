@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.3 — 2026-11-30
+
+- **Sensor calibration lands exactly on the value you set.** A push-button unit often ignores a change of only 0.1 K or lands 0.1 K beside the value asked for. The integration now reads the value back and asks for the remaining difference again until the unit shows exactly the wanted value (up to six times, a few seconds each). Only when that fails — below −5 K, or with a unit that keeps nothing — is an error reported.
+
 ## 1.10.2 — 2026-11-30
 
 - **Sensor calibration: lower limit −5 K.** The push-button units keep −5 K when asked for less, so the number entities now end there instead of at −15 K.

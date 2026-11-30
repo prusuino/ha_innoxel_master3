@@ -88,11 +88,44 @@ async def test_a_value_the_unit_does_not_keep_is_reported(answer: dict) -> None:
         patch.object(soap, "set_room_sensor_calibration", AsyncMock()),
         patch.object(soap, "get_room_sensor_state", AsyncMock(return_value=answer)),
         patch("custom_components.innoxel.number.asyncio.sleep", AsyncMock()),
-        pytest.raises(HomeAssistantError, match="often ignore a change of only 0.1 K"),
+        pytest.raises(HomeAssistantError, match="did not keep the calibration"),
     ):
         await entity.async_set_native_value(-3.9)
     # the entity shows what the unit really holds
     coordinator.async_request_refresh.assert_awaited_once()
+
+
+async def test_the_calibration_is_corrected_until_the_unit_shows_it() -> None:
+    """A unit lands beside a small step; the difference is asked for again.
+
+    The answers are those of a real unit going from -3.3 to -3.2.
+    """
+    coordinator = _Coordinator({"roomsensors": {16: {"temperature": 20.5, "calibration": -3.3}}})
+    soap = client()
+    entity = InnoxelRoomSensorCalibration(coordinator, soap, "entry1", 16, "Room")
+    answers = [{16: {"temperature": 20.5, "calibration": value}} for value in (-3.3, -3.1, -3.1, -3.2)]
+    with (
+        patch.object(soap, "set_room_sensor_calibration", AsyncMock()) as write,
+        patch.object(soap, "get_room_sensor_state", AsyncMock(side_effect=answers)),
+        patch("custom_components.innoxel.number.asyncio.sleep", AsyncMock()),
+    ):
+        await entity.async_set_native_value(-3.2)
+    assert [call.args for call in write.await_args_list] == [(16, -3.2), (16, -3.1), (16, -3.2), (16, -3.3)]
+    coordinator.async_request_refresh.assert_awaited_once()
+
+
+async def test_the_correction_gives_up_after_a_few_attempts() -> None:
+    coordinator = _Coordinator({"roomsensors": {16: {"temperature": 20.5, "calibration": 0.0}}})
+    soap = client()
+    entity = InnoxelRoomSensorCalibration(coordinator, soap, "entry1", 16, "Room")
+    with (
+        patch.object(soap, "set_room_sensor_calibration", AsyncMock()) as write,
+        patch.object(soap, "get_room_sensor_state", AsyncMock(return_value={16: {"temperature": 20.5, "calibration": 0.0}})),
+        patch("custom_components.innoxel.number.asyncio.sleep", AsyncMock()),
+        pytest.raises(HomeAssistantError, match="shows 0.0 K instead of 0.1 K"),
+    ):
+        await entity.async_set_native_value(0.1)
+    assert write.await_count == 6
 
 
 async def test_a_value_the_unit_keeps_differently_is_reported() -> None:

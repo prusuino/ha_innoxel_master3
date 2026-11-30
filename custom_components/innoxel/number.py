@@ -90,6 +90,8 @@ class InnoxelRoomClimateSetpoint(CoordinatorEntity, NumberEntity):
 
 # Seconds between writing a calibration and reading it back.
 CALIBRATION_SETTLE_SECONDS = 4
+# How often a calibration is written until the unit shows the wanted value.
+CALIBRATION_ATTEMPTS = 6
 
 
 class InnoxelRoomSensorCalibration(CoordinatorEntity, NumberEntity):
@@ -133,27 +135,32 @@ class InnoxelRoomSensorCalibration(CoordinatorEntity, NumberEntity):
         return {"temperature": self._sensor().get("temperature"), "module": self._idx}
 
     async def async_set_native_value(self, value: float) -> None:
+        """Write the calibration and correct it until the unit shows it.
+
+        The master acknowledges every request, but a unit often lands 0.1 K
+        beside the value asked for or ignores a change of 0.1 K. So the value
+        is read back and the remaining difference asked for again, a few times.
+        """
         wanted = round(value, 1)
-        previous = self.native_value
-        await self._client.set_room_sensor_calibration(self._idx, wanted)
-        # the unit takes a moment to store the value and measure with it
-        await asyncio.sleep(CALIBRATION_SETTLE_SECONDS)
-        stored = (await self._client.get_room_sensor_state([self._idx])).get(self._idx, {}).get("calibration")
+        ask = wanted
+        stored = None
+        for _ in range(CALIBRATION_ATTEMPTS):
+            await self._client.set_room_sensor_calibration(self._idx, ask)
+            # the unit takes a moment to store the value and measure with it
+            await asyncio.sleep(CALIBRATION_SETTLE_SECONDS)
+            stored = (await self._client.get_room_sensor_state([self._idx])).get(self._idx, {}).get("calibration")
+            if stored is None or abs(stored - wanted) <= 0.05:
+                break
+            ask = round(ask + wanted - stored, 1)
+            if not ROOM_SENSOR_CALIBRATION_MIN <= ask <= ROOM_SENSOR_CALIBRATION_MAX:
+                break
         await self.coordinator.async_request_refresh()
         if stored is not None and abs(stored - wanted) <= 0.05:
             return
-        # The master acknowledges every request; what the unit made of it
-        # only shows when the value is read back.
-        if stored is not None and previous is not None and abs(stored - previous) > 0.05:
-            raise HomeAssistantError(
-                f"The push-button unit did not keep the calibration exactly: it shows {stored} K instead of "
-                f"{wanted} K. Units do not go below {ROOM_SENSOR_CALIBRATION_MIN:.0f} K and may land 0.1 K beside "
-                "the value asked for; set the value again if it matters."
-            )
         raise HomeAssistantError(
             f"The push-button unit did not keep the calibration: it shows {stored} K instead of {wanted} K. "
-            "The units often ignore a change of only 0.1 K; try a step of 0.5 K or more. If no value is kept at "
-            "all, Innoxel names a wrong push-button type in the Setup configuration as the cause; also check "
-            "that the Home Assistant login on the master may change settings."
+            f"Units do not go below {ROOM_SENSOR_CALIBRATION_MIN:.0f} K. If no value is kept at all, Innoxel names "
+            "a wrong push-button type in the Setup configuration as the cause; also check that the Home Assistant "
+            "login on the master may change settings."
         )
 
