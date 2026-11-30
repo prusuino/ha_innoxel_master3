@@ -134,19 +134,26 @@ class InnoxelRoomSensorCalibration(CoordinatorEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         wanted = round(value, 1)
+        previous = self.native_value
         await self._client.set_room_sensor_calibration(self._idx, wanted)
         # the unit takes a moment to store the value and measure with it
         await asyncio.sleep(CALIBRATION_SETTLE_SECONDS)
         stored = (await self._client.get_room_sensor_state([self._idx])).get(self._idx, {}).get("calibration")
         await self.coordinator.async_request_refresh()
-        if stored is None or abs(stored - wanted) > 0.05:
-            # The master acknowledges the request and the unit then keeps its
-            # old value: Innoxel names a wrong push-button type in the Setup
-            # configuration as the cause; a login without the right to
-            # calibrate looks the same.
+        if stored is not None and abs(stored - wanted) <= 0.05:
+            return
+        # The master acknowledges every request; what the unit made of it
+        # only shows when the value is read back.
+        if stored is not None and previous is not None and abs(stored - previous) > 0.05:
             raise HomeAssistantError(
-                f"The push-button unit did not keep the calibration: it shows {stored} K instead of {wanted} K. "
-                "Innoxel names a wrong push-button type in the Setup configuration as the cause of a value that "
-                "jumps back; also check that the Home Assistant login on the master may change settings."
+                f"The push-button unit did not keep the calibration exactly: it shows {stored} K instead of "
+                f"{wanted} K. Units do not go below {ROOM_SENSOR_CALIBRATION_MIN:.0f} K and may land 0.1 K beside "
+                "the value asked for; set the value again if it matters."
             )
+        raise HomeAssistantError(
+            f"The push-button unit did not keep the calibration: it shows {stored} K instead of {wanted} K. "
+            "The units often ignore a change of only 0.1 K; try a step of 0.5 K or more. If no value is kept at "
+            "all, Innoxel names a wrong push-button type in the Setup configuration as the cause; also check "
+            "that the Home Assistant login on the master may change settings."
+        )
 

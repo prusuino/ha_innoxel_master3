@@ -70,7 +70,7 @@ async def test_the_calibration_is_written_as_the_web_app_writes_it() -> None:
     )
 
 
-@pytest.mark.parametrize("offset", [-15.1, 15.1, 40.0])
+@pytest.mark.parametrize("offset", [-5.1, 15.1, 40.0])
 async def test_a_calibration_out_of_range_is_not_sent(offset: float) -> None:
     soap = client()
     with patch.object(soap, "_post", AsyncMock()) as post, pytest.raises(ValueError):
@@ -88,10 +88,25 @@ async def test_a_value_the_unit_does_not_keep_is_reported(answer: dict) -> None:
         patch.object(soap, "set_room_sensor_calibration", AsyncMock()),
         patch.object(soap, "get_room_sensor_state", AsyncMock(return_value=answer)),
         patch("custom_components.innoxel.number.asyncio.sleep", AsyncMock()),
-        pytest.raises(HomeAssistantError, match="did not keep the calibration"),
+        pytest.raises(HomeAssistantError, match="often ignore a change of only 0.1 K"),
     ):
         await entity.async_set_native_value(-3.9)
     # the entity shows what the unit really holds
+    coordinator.async_request_refresh.assert_awaited_once()
+
+
+async def test_a_value_the_unit_keeps_differently_is_reported() -> None:
+    """Asked for a value the unit lands beside: it says what it kept."""
+    coordinator = _Coordinator({"roomsensors": {43: {"temperature": 20.7, "calibration": -4.4}}})
+    soap = client()
+    entity = InnoxelRoomSensorCalibration(coordinator, soap, "entry1", 43, "Room")
+    with (
+        patch.object(soap, "set_room_sensor_calibration", AsyncMock()),
+        patch.object(soap, "get_room_sensor_state", AsyncMock(return_value={43: {"temperature": 20.1, "calibration": -4.8}})),
+        patch("custom_components.innoxel.number.asyncio.sleep", AsyncMock()),
+        pytest.raises(HomeAssistantError, match="shows -4.8 K instead of -5.0 K"),
+    ):
+        await entity.async_set_native_value(-5.0)
     coordinator.async_request_refresh.assert_awaited_once()
 
 
@@ -117,7 +132,7 @@ async def test_the_number_shows_and_sets_the_calibration() -> None:
     assert entity.unique_id == "innoxel_entry1_in_54_room_temperature_calibration"
     assert entity.available and entity.native_value == -3.0
     assert entity.extra_state_attributes == {"temperature": 21.3, "module": 54}
-    assert (entity.native_min_value, entity.native_max_value, entity.native_step, entity.native_unit_of_measurement) == (-15.0, 15.0, 0.1, "K")
+    assert (entity.native_min_value, entity.native_max_value, entity.native_step, entity.native_unit_of_measurement) == (-5.0, 15.0, 0.1, "K")
 
     kept = AsyncMock(return_value={54: {"temperature": 20.4, "calibration": -3.9}})
     with (

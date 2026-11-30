@@ -24,7 +24,8 @@ _LOGGER = logging.getLogger(__name__)
 
 # Range the calibration of a room sensor is accepted in (kelvin). The sensors
 # read a few kelvin too high from the warmth of the electronics and the wall.
-ROOM_SENSOR_CALIBRATION_MIN = -15.0
+# Below -5 K the units keep -5 (seen with firmware 1.11); the upper end is not known.
+ROOM_SENSOR_CALIBRATION_MIN = -5.0
 ROOM_SENSOR_CALIBRATION_MAX = 15.0
 
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.2 — 2026-11-30
+
+- **Sensor calibration: lower limit −5 K.** The push-button units keep −5 K when asked for less, so the number entities now end there instead of at −15 K.
+- **Clearer message when a unit does not take a value.** Tried on a real installation, the units often ignore a change of only 0.1 K or land 0.1 K beside the value asked for, while a step of 0.5 K or more is taken exactly. The message now says so and no longer points at the Setup configuration first; the README describes it.
+
 ## 1.10.1 — 2026-11-30
 
 - **A calibration the unit does not keep is reported.** The master acknowledges a new sensor calibration even when the push-button unit then keeps its old value (Innoxel names a wrong push-button type in the Setup configuration as the cause). The integration now reads the value back after writing and shows an error instead of staying silent.
