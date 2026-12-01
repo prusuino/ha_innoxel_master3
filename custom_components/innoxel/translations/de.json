@@ -59,5 +59,140 @@
       "title": "Innoxel Master 3: Master nicht erreichbar",
       "description": "Der Innoxel-Master unter {host} hat seit etwa einer halben Minute nicht geantwortet. Prüfe, ob der Master Strom hat und im Netz erreichbar ist und ob sein Webserver-Port noch der konfigurierte ist. Schalter, Lichter und Storen bleiben bis dahin nicht verfügbar und erholen sich von selbst; dieser Hinweis verschwindet mit der nächsten erfolgreichen Abfrage."
     }
+  },
+  "entity": {
+    "binary_sensor": {
+      "weather_rain": {
+        "name": "Wetterstation Regen"
+      },
+      "weather_civil_twilight": {
+        "name": "Wetterstation Dämmerung"
+      },
+      "weather_sensor_error": {
+        "name": "Wetterstation Sensor Fehler"
+      },
+      "supply_can1": {
+        "name": "Diagnose CAN1 Versorgung"
+      },
+      "supply_can2": {
+        "name": "Diagnose CAN2 Versorgung"
+      },
+      "supply_com1_int": {
+        "name": "Diagnose Com1 intern"
+      },
+      "supply_com2_int": {
+        "name": "Diagnose Com2 intern"
+      },
+      "supply_com3_int": {
+        "name": "Diagnose Com3 intern"
+      },
+      "supply_com3_ext": {
+        "name": "Diagnose Com3 extern"
+      },
+      "room_climate_valve": {
+        "name": "Raumklima {number} Ventil"
+      },
+      "room_climate_alarm": {
+        "name": "Raumklima {number} Alarm"
+      }
+    },
+    "climate": {
+      "room_climate": {
+        "name": "Raumklima {number}"
+      }
+    },
+    "number": {
+      "room_climate_night_setback_heating": {
+        "name": "Raumklima {number} Nachtabsenkung"
+      },
+      "room_climate_absence_setback_heating": {
+        "name": "Raumklima {number} Abwesenheit"
+      },
+      "room_climate_set_temp_cooling": {
+        "name": "Raumklima {number} Sollwert Kühlen"
+      },
+      "room_climate_night_setback_cooling": {
+        "name": "Raumklima {number} Nachtabsenkung Kühlen"
+      },
+      "room_climate_absence_setback_cooling": {
+        "name": "Raumklima {number} Abwesenheit Kühlen"
+      },
+      "room_sensor_calibration": {
+        "name": "{unit} Fühler-Kalibrierung"
+      }
+    },
+    "sensor": {
+      "weather_temperature": {
+        "name": "Wetterstation Temperatur"
+      },
+      "weather_temperature_felt": {
+        "name": "Wetterstation Gefühlte Temperatur"
+      },
+      "weather_wind_ms": {
+        "name": "Wetterstation Wind"
+      },
+      "weather_sun_east": {
+        "name": "Wetterstation Sonne Ost"
+      },
+      "weather_sun_south": {
+        "name": "Wetterstation Sonne Süd"
+      },
+      "weather_sun_west": {
+        "name": "Wetterstation Sonne West"
+      },
+      "weather_twilight": {
+        "name": "Wetterstation Dämmerung Lux"
+      },
+      "room_climate_actual_temp": {
+        "name": "Raumklima {number} Ist-Temp"
+      },
+      "room_climate_set_temp": {
+        "name": "Raumklima {number} Soll-Temp"
+      },
+      "diag_voltage_main": {
+        "name": "Diagnose Speisung"
+      },
+      "diag_voltage_cpu": {
+        "name": "Diagnose Spannung CPU"
+      },
+      "diag_voltage_backup": {
+        "name": "Diagnose Spannung Backup-Batterie"
+      },
+      "diag_voltage_keymatrix": {
+        "name": "Diagnose Spannung Tastenmatrix"
+      },
+      "diag_temp_cpu_base": {
+        "name": "Diagnose Temperatur Basis-CPU"
+      },
+      "diag_temp_cpu_host": {
+        "name": "Diagnose Temperatur Host-CPU"
+      },
+      "diag_uptime_days": {
+        "name": "Diagnose Uptime"
+      },
+      "diag_serial_errors": {
+        "name": "Diagnose CAN Serielle Fehler"
+      },
+      "diag_device_identity": {
+        "name": "Diagnose Geräteinfo"
+      }
+    }
+  },
+  "exceptions": {
+    "auth_failed": {
+      "message": "Der Innoxel-Master hat die Anmeldedaten abgelehnt: {error}"
+    },
+    "update_failed": {
+      "message": "Der Innoxel-Master konnte nicht gelesen werden: {error}"
+    },
+    "slow_update_failed": {
+      "message": "Wetterstation, Zeitschaltuhren und Raumklima des Innoxel-Masters konnten nicht gelesen werden: {error}"
+    },
+    "calibration_not_kept": {
+      "message": "Der Taster hat die Kalibrierung nicht übernommen: Er zeigt {stored} K statt {wanted} K. Die Taster gehen nicht unter {minimum} K. Wird gar kein Wert übernommen, nennt Innoxel einen falschen Tastertyp in der Setup-Konfiguration als Ursache; prüfe auch, ob die Home-Assistant-Anmeldung auf dem Master Einstellungen ändern darf."
+    },
+    "command_failed": {
+      "message": "Der Befehl für {entity} ist fehlgeschlagen: {error}"
+    }
   }
 }

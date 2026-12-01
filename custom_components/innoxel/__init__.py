@@ -10,7 +10,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
-from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo, format_mac
+from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceEntry, DeviceInfo, format_mac
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import (
@@ -105,6 +105,31 @@ async def async_unload_entry(hass: HomeAssistant, entry: InnoxelConfigEntry) -> 
     return unload_ok
 
 
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: InnoxelConfigEntry, device_entry: DeviceEntry
+) -> bool:
+    """Let the user delete a device of this entry that the master no longer provides.
+
+    The integration has one device per entry, the master itself; it is never
+    deleted automatically. A device is given free only when the entry is
+    loaded, the configuration of the master has been read, and the device is
+    not that master. In every other case the answer is no.
+    """
+    data = getattr(entry, "runtime_data", None)
+    if not data or not data["coordinator"].module_info:
+        return False
+    return (DOMAIN, entry.entry_id) not in device_entry.identifiers
+
+
+def _auth_failed(exc: Exception) -> ConfigEntryAuthFailed:
+    return ConfigEntryAuthFailed(
+        f"Innoxel rejected the credentials: {exc}",
+        translation_domain=DOMAIN,
+        translation_key="auth_failed",
+        translation_placeholders={"error": str(exc)},
+    )
+
+
 class InnoxelCoordinator(DataUpdateCoordinator):
     """Fast poll: output, dim and Motor G2 blind module state, every second.
 
@@ -148,10 +173,15 @@ class InnoxelCoordinator(DataUpdateCoordinator):
             return state
         except InnoxelAuthError as exc:
             # Starts the re-authentication flow instead of retrying forever
-            raise ConfigEntryAuthFailed(f"Innoxel rejected the credentials: {exc}") from exc
+            raise _auth_failed(exc) from exc
         except Exception as exc:
             self.issues.failure("unreachable", {"host": self._host})
-            raise UpdateFailed(f"Innoxel update failed: {exc}") from exc
+            raise UpdateFailed(
+                f"Innoxel update failed: {exc}",
+                translation_domain=DOMAIN,
+                translation_key="update_failed",
+                translation_placeholders={"error": str(exc)},
+            ) from exc
 
     def _check_boot_id(self, boot_id: str | None) -> None:
         """Reload the integration when the master loads a new configuration.
@@ -466,14 +496,19 @@ class InnoxelSlowCoordinator(DataUpdateCoordinator):
                     list(self._fast.room_sensor_modules)
                 )
         except InnoxelAuthError as exc:
-            raise ConfigEntryAuthFailed(f"Innoxel rejected the credentials: {exc}") from exc
+            raise _auth_failed(exc) from exc
         except InnoxelClientClosed:
             # close() landed while this cycle was running: the entry is
             # unloading (options change, re-authentication, bootId change).
             # Not an error - keep the previous data and let the unload finish.
             return self.data
         except Exception as exc:
-            raise UpdateFailed(f"Innoxel slow update failed: {exc}") from exc
+            raise UpdateFailed(
+                f"Innoxel slow update failed: {exc}",
+                translation_domain=DOMAIN,
+                translation_key="slow_update_failed",
+                translation_placeholders={"error": str(exc)},
+            ) from exc
 
         try:
             self._cached_devicestatus = self._parse_device_status(
@@ -484,7 +519,7 @@ class InnoxelSlowCoordinator(DataUpdateCoordinator):
                 self._device_status_failing = False
                 _LOGGER.info("Device status update recovered")
         except InnoxelAuthError as exc:
-            raise ConfigEntryAuthFailed(f"Innoxel rejected the credentials: {exc}") from exc
+            raise _auth_failed(exc) from exc
         except InnoxelClientClosed:
             # Entry is unloading (see above): keep the previous data
             return self.data

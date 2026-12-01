@@ -9,32 +9,41 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 
+# Read-only platform: the coordinators poll, the entities only read their data.
+PARALLEL_UPDATES = 0
+
 _WEATHER_SENSORS = [
-    # (data_key, name, unique_id_suffix, device_class, unit, icon)
-    ("temperature_air",  "Wetterstation Temperatur",          "temperature",       SensorDeviceClass.TEMPERATURE,   UnitOfTemperature.CELSIUS,           "mdi:thermometer"),
-    ("temperature_felt", "Wetterstation Gefühlte Temperatur", "temperature_felt",  SensorDeviceClass.TEMPERATURE,   UnitOfTemperature.CELSIUS,           "mdi:thermometer-lines"),
+    # (data_key, unique_id_suffix, device_class, unit)
+    # names and icons: entity.sensor.weather_<unique_id_suffix> in the translations and in icons.json
+    ("temperature_air",  "temperature",       SensorDeviceClass.TEMPERATURE,   UnitOfTemperature.CELSIUS),
+    ("temperature_felt", "temperature_felt",  SensorDeviceClass.TEMPERATURE,   UnitOfTemperature.CELSIUS),
     # SOAP reports windSpeed in m/s (unit attribute in XML); HA converts the displayed state to km/h
-    ("wind_ms",          "Wetterstation Wind",                "wind_ms",           SensorDeviceClass.WIND_SPEED,    UnitOfSpeed.METERS_PER_SECOND,       "mdi:weather-windy"),
-    ("sun_east",         "Wetterstation Sonne Ost",           "sun_east",          SensorDeviceClass.ILLUMINANCE,   "lx",                                "mdi:weather-sunny"),
-    ("sun_south",        "Wetterstation Sonne Süd",           "sun_south",         SensorDeviceClass.ILLUMINANCE,   "lx",                                "mdi:weather-sunny"),
-    ("sun_west",         "Wetterstation Sonne West",          "sun_west",          SensorDeviceClass.ILLUMINANCE,   "lx",                                "mdi:weather-sunny"),
-    ("twilight_lux",     "Wetterstation Dämmerung Lux",       "twilight",          SensorDeviceClass.ILLUMINANCE,   "lx",                                "mdi:weather-sunset"),
+    ("wind_ms",          "wind_ms",           SensorDeviceClass.WIND_SPEED,    UnitOfSpeed.METERS_PER_SECOND),
+    ("sun_east",         "sun_east",          SensorDeviceClass.ILLUMINANCE,   "lx"),
+    ("sun_south",        "sun_south",         SensorDeviceClass.ILLUMINANCE,   "lx"),
+    ("sun_west",         "sun_west",          SensorDeviceClass.ILLUMINANCE,   "lx"),
+    ("twilight_lux",     "twilight",          SensorDeviceClass.ILLUMINANCE,   "lx"),
 ]
 
 _DEVICE_SENSORS = [
-    # (data_key, name, device_class, unit, icon, display_precision)
+    # (data_key, device_class, unit, display_precision)
+    # names and icons: entity.sensor.diag_<data_key> in the translations and in icons.json
     # Without an explicit suggested_display_precision, HA's device-class
     # defaults round voltages/durations to whole numbers in the UI (3 V
     # instead of 3.12 V) even though the state carries full precision.
-    ("voltage_main",      "Diagnose Speisung",                SensorDeviceClass.VOLTAGE,     UnitOfElectricPotential.VOLT, "mdi:flash",                  2),
-    ("voltage_cpu",       "Diagnose Spannung CPU",            SensorDeviceClass.VOLTAGE,     UnitOfElectricPotential.VOLT, "mdi:chip",                   2),
-    ("voltage_backup",    "Diagnose Spannung Backup-Batterie", SensorDeviceClass.VOLTAGE,    UnitOfElectricPotential.VOLT, "mdi:battery-heart-variant",  2),
-    ("voltage_keymatrix", "Diagnose Spannung Tastenmatrix",   SensorDeviceClass.VOLTAGE,     UnitOfElectricPotential.VOLT, "mdi:gesture-tap-button",     2),
-    ("temp_cpu_base",     "Diagnose Temperatur Basis-CPU",    SensorDeviceClass.TEMPERATURE, UnitOfTemperature.CELSIUS,    "mdi:thermometer",            1),
-    ("temp_cpu_host",     "Diagnose Temperatur Host-CPU",     SensorDeviceClass.TEMPERATURE, UnitOfTemperature.CELSIUS,    "mdi:thermometer-alert",      1),
-    ("uptime_days",       "Diagnose Uptime",                  SensorDeviceClass.DURATION,    UnitOfTime.DAYS,              "mdi:timer-outline",          1),
-    ("serial_errors",     "Diagnose CAN Serielle Fehler",     None,                          None,                         "mdi:alert-circle-check",     0),
+    ("voltage_main",      SensorDeviceClass.VOLTAGE,     UnitOfElectricPotential.VOLT, 2),
+    ("voltage_cpu",       SensorDeviceClass.VOLTAGE,     UnitOfElectricPotential.VOLT, 2),
+    ("voltage_backup",    SensorDeviceClass.VOLTAGE,     UnitOfElectricPotential.VOLT, 2),
+    ("voltage_keymatrix", SensorDeviceClass.VOLTAGE,     UnitOfElectricPotential.VOLT, 2),
+    ("temp_cpu_base",     SensorDeviceClass.TEMPERATURE, UnitOfTemperature.CELSIUS,    1),
+    ("temp_cpu_host",     SensorDeviceClass.TEMPERATURE, UnitOfTemperature.CELSIUS,    1),
+    ("uptime_days",       SensorDeviceClass.DURATION,    UnitOfTime.DAYS,              1),
+    ("serial_errors",     None,                          None,                         0),
 ]
+
+# Internal readings of the master's electronics that hardly anyone watches:
+# not enabled on a new installation. Entities that exist already stay enabled.
+_DISABLED_BY_DEFAULT = {"voltage_cpu", "voltage_keymatrix", "temp_cpu_base", "temp_cpu_host"}
 
 
 async def async_setup_entry(
@@ -50,8 +59,8 @@ async def async_setup_entry(
         for row in _WEATHER_SENSORS
     ]
     for idx, name in sorted(coordinator.room_climate_modules.items()):
-        entities.append(InnoxelRoomClimateSensor(slow, entry.entry_id, idx, name, "actual_temp", "Ist-Temp"))
-        entities.append(InnoxelRoomClimateSensor(slow, entry.entry_id, idx, name, "set_temp",    "Soll-Temp"))
+        entities.append(InnoxelRoomClimateSensor(slow, entry.entry_id, idx, name, "actual_temp"))
+        entities.append(InnoxelRoomClimateSensor(slow, entry.entry_id, idx, name, "set_temp"))
     entities.extend(
         InnoxelDeviceSensor(slow, entry.entry_id, *row)
         for row in _DEVICE_SENSORS
@@ -62,17 +71,17 @@ async def async_setup_entry(
 
 class InnoxelWeatherSensor(CoordinatorEntity, SensorEntity):
     _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_has_entity_name = True
 
-    def __init__(self, coordinator, entry_id, data_key, name, unique_suffix,
-                 device_class, unit, icon):
+    def __init__(self, coordinator, entry_id, data_key, unique_suffix,
+                 device_class, unit):
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
         self._data_key = data_key
-        self._attr_name = name
+        self._attr_translation_key = f"weather_{unique_suffix}"
         self._attr_unique_id = f"innoxel_{entry_id}_weather_{unique_suffix}"
         self._attr_device_class = device_class
         self._attr_native_unit_of_measurement = unit
-        self._attr_icon = icon
 
     @property
     def native_value(self):
@@ -83,17 +92,18 @@ class InnoxelWeatherSensor(CoordinatorEntity, SensorEntity):
 class InnoxelDeviceSensor(CoordinatorEntity, SensorEntity):
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_has_entity_name = True
 
-    def __init__(self, coordinator, entry_id, data_key, name, device_class, unit, icon, precision):
+    def __init__(self, coordinator, entry_id, data_key, device_class, unit, precision):
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
         self._data_key = data_key
-        self._attr_name = name
+        self._attr_translation_key = f"diag_{data_key}"
         self._attr_unique_id = f"innoxel_{entry_id}_diag_{data_key}"
         self._attr_device_class = device_class
         self._attr_native_unit_of_measurement = unit
-        self._attr_icon = icon
         self._attr_suggested_display_precision = precision
+        self._attr_entity_registry_enabled_default = data_key not in _DISABLED_BY_DEFAULT
 
     @property
     def available(self) -> bool:
@@ -117,12 +127,12 @@ class InnoxelDeviceIdentitySensor(CoordinatorEntity, SensorEntity):
     """Static identity data from getDeviceIdentityList (state = location name)."""
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_icon = "mdi:information-outline"
+    _attr_has_entity_name = True
+    _attr_translation_key = "diag_device_identity"
 
     def __init__(self, coordinator, entry_id):
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
-        self._attr_name = "Diagnose Geräteinfo"
         self._attr_unique_id = f"innoxel_{entry_id}_diag_device_identity"
 
     @property
@@ -149,15 +159,17 @@ class InnoxelRoomClimateSensor(CoordinatorEntity, SensorEntity):
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_device_class = SensorDeviceClass.TEMPERATURE
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_has_entity_name = True
 
-    def __init__(self, coordinator, entry_id, idx, room_name, data_key, label):
+    def __init__(self, coordinator, entry_id, idx, room_name, data_key):
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
         self._idx = idx
         self._data_key = data_key
-        self._attr_name = f"{room_name} {label}"
+        # names and icons: entity.sensor.room_climate_<data_key> in the translations and in icons.json
+        self._attr_translation_key = f"room_climate_{data_key}"
+        self._attr_translation_placeholders = {"number": str(idx + 1)}
         self._attr_unique_id = f"innoxel_{entry_id}_rc_{idx}_{data_key}"
-        self._attr_icon = "mdi:thermometer" if data_key == "actual_temp" else "mdi:thermometer-chevron-up"
 
     @property
     def native_value(self):

@@ -1,0 +1,100 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "weather_rain": {
+        "default": "mdi:weather-rainy"
+      },
+      "weather_civil_twilight": {
+        "default": "mdi:weather-night"
+      },
+      "weather_sensor_error": {
+        "default": "mdi:alert-circle"
+      },
+      "supply_can1": {
+        "default": "mdi:cable-data"
+      },
+      "supply_can2": {
+        "default": "mdi:cable-data"
+      },
+      "supply_com1_int": {
+        "default": "mdi:cable-data"
+      },
+      "supply_com2_int": {
+        "default": "mdi:cable-data"
+      },
+      "supply_com3_int": {
+        "default": "mdi:cable-data"
+      },
+      "supply_com3_ext": {
+        "default": "mdi:cable-data"
+      },
+      "room_climate_valve": {
+        "default": "mdi:valve"
+      },
+      "room_climate_alarm": {
+        "default": "mdi:thermometer-alert"
+      }
+    },
+    "number": {
+      "room_sensor_calibration": {
+        "default": "mdi:thermometer-check"
+      }
+    },
+    "sensor": {
+      "weather_temperature": {
+        "default": "mdi:thermometer"
+      },
+      "weather_temperature_felt": {
+        "default": "mdi:thermometer-lines"
+      },
+      "weather_wind_ms": {
+        "default": "mdi:weather-windy"
+      },
+      "weather_sun_east": {
+        "default": "mdi:weather-sunny"
+      },
+      "weather_sun_south": {
+        "default": "mdi:weather-sunny"
+      },
+      "weather_sun_west": {
+        "default": "mdi:weather-sunny"
+      },
+      "weather_twilight": {
+        "default": "mdi:weather-sunset"
+      },
+      "room_climate_actual_temp": {
+        "default": "mdi:thermometer"
+      },
+      "room_climate_set_temp": {
+        "default": "mdi:thermometer-chevron-up"
+      },
+      "diag_voltage_main": {
+        "default": "mdi:flash"
+      },
+      "diag_voltage_cpu": {
+        "default": "mdi:chip"
+      },
+      "diag_voltage_backup": {
+        "default": "mdi:battery-heart-variant"
+      },
+      "diag_voltage_keymatrix": {
+        "default": "mdi:gesture-tap-button"
+      },
+      "diag_temp_cpu_base": {
+        "default": "mdi:thermometer"
+      },
+      "diag_temp_cpu_host": {
+        "default": "mdi:thermometer-alert"
+      },
+      "diag_uptime_days": {
+        "default": "mdi:timer-outline"
+      },
+      "diag_serial_errors": {
+        "default": "mdi:alert-circle-check"
+      },
+      "diag_device_identity": {
+        "default": "mdi:information-outline"
+      }
+    }
+  }
+}

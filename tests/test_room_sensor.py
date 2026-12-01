@@ -161,7 +161,9 @@ async def test_the_number_shows_and_sets_the_calibration() -> None:
     coordinator = _Coordinator({"roomsensors": {54: {"temperature": 21.3, "calibration": -3.0}}})
     soap = client()
     entity = InnoxelRoomSensorCalibration(coordinator, soap, "entry1", 54, "OG Zimmer 2 Thermo geregelt")
-    assert entity.name == "OG Zimmer 2 Thermo geregelt Fühler-Kalibrierung"
+    # the name is "{unit} Fühler-Kalibrierung" from the translations (see test_entity_table.py)
+    assert entity.translation_key == "room_sensor_calibration"
+    assert entity.translation_placeholders == {"unit": "OG Zimmer 2 Thermo geregelt"}
     assert entity.unique_id == "innoxel_entry1_in_54_room_temperature_calibration"
     assert entity.available and entity.native_value == -3.0
     assert entity.extra_state_attributes == {"temperature": 21.3, "module": 54}

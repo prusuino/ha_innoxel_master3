@@ -59,5 +59,140 @@
       "title": "Innoxel Master 3: master unreachable",
       "description": "The Innoxel master at {host} has not answered for about half a minute. Check that the master is powered and reachable on the network, and that its web server port is still the configured one. Switches, lights and covers stay unavailable until then and recover on their own; this notice disappears with the next successful poll."
     }
+  },
+  "entity": {
+    "binary_sensor": {
+      "weather_rain": {
+        "name": "Weather station rain"
+      },
+      "weather_civil_twilight": {
+        "name": "Weather station twilight"
+      },
+      "weather_sensor_error": {
+        "name": "Weather station sensor error"
+      },
+      "supply_can1": {
+        "name": "Diagnostics CAN1 supply"
+      },
+      "supply_can2": {
+        "name": "Diagnostics CAN2 supply"
+      },
+      "supply_com1_int": {
+        "name": "Diagnostics Com1 internal"
+      },
+      "supply_com2_int": {
+        "name": "Diagnostics Com2 internal"
+      },
+      "supply_com3_int": {
+        "name": "Diagnostics Com3 internal"
+      },
+      "supply_com3_ext": {
+        "name": "Diagnostics Com3 external"
+      },
+      "room_climate_valve": {
+        "name": "Room climate {number} valve"
+      },
+      "room_climate_alarm": {
+        "name": "Room climate {number} alarm"
+      }
+    },
+    "climate": {
+      "room_climate": {
+        "name": "Room climate {number}"
+      }
+    },
+    "number": {
+      "room_climate_night_setback_heating": {
+        "name": "Room climate {number} night setback"
+      },
+      "room_climate_absence_setback_heating": {
+        "name": "Room climate {number} absence setback"
+      },
+      "room_climate_set_temp_cooling": {
+        "name": "Room climate {number} cooling setpoint"
+      },
+      "room_climate_night_setback_cooling": {
+        "name": "Room climate {number} night setback cooling"
+      },
+      "room_climate_absence_setback_cooling": {
+        "name": "Room climate {number} absence setback cooling"
+      },
+      "room_sensor_calibration": {
+        "name": "{unit} sensor calibration"
+      }
+    },
+    "sensor": {
+      "weather_temperature": {
+        "name": "Weather station temperature"
+      },
+      "weather_temperature_felt": {
+        "name": "Weather station feels-like temperature"
+      },
+      "weather_wind_ms": {
+        "name": "Weather station wind"
+      },
+      "weather_sun_east": {
+        "name": "Weather station sun east"
+      },
+      "weather_sun_south": {
+        "name": "Weather station sun south"
+      },
+      "weather_sun_west": {
+        "name": "Weather station sun west"
+      },
+      "weather_twilight": {
+        "name": "Weather station twilight lux"
+      },
+      "room_climate_actual_temp": {
+        "name": "Room climate {number} actual temperature"
+      },
+      "room_climate_set_temp": {
+        "name": "Room climate {number} target temperature"
+      },
+      "diag_voltage_main": {
+        "name": "Diagnostics supply voltage"
+      },
+      "diag_voltage_cpu": {
+        "name": "Diagnostics CPU voltage"
+      },
+      "diag_voltage_backup": {
+        "name": "Diagnostics backup battery voltage"
+      },
+      "diag_voltage_keymatrix": {
+        "name": "Diagnostics key matrix voltage"
+      },
+      "diag_temp_cpu_base": {
+        "name": "Diagnostics base CPU temperature"
+      },
+      "diag_temp_cpu_host": {
+        "name": "Diagnostics host CPU temperature"
+      },
+      "diag_uptime_days": {
+        "name": "Diagnostics uptime"
+      },
+      "diag_serial_errors": {
+        "name": "Diagnostics CAN serial errors"
+      },
+      "diag_device_identity": {
+        "name": "Diagnostics device info"
+      }
+    }
+  },
+  "exceptions": {
+    "auth_failed": {
+      "message": "The Innoxel master rejected the credentials: {error}"
+    },
+    "update_failed": {
+      "message": "The Innoxel master could not be read: {error}"
+    },
+    "slow_update_failed": {
+      "message": "Weather station, time switches and room climate of the Innoxel master could not be read: {error}"
+    },
+    "calibration_not_kept": {
+      "message": "The push-button unit did not keep the calibration: it shows {stored} K instead of {wanted} K. Units do not go below {minimum} K. If no value is kept at all, Innoxel names a wrong push-button type in the Setup configuration as the cause; also check that the Home Assistant login on the master may change settings."
+    },
+    "command_failed": {
+      "message": "The command for {entity} failed: {error}"
+    }
   }
 }

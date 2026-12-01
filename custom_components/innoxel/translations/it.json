@@ -59,5 +59,140 @@
       "title": "Innoxel Master 3: master non raggiungibile",
       "description": "Il master Innoxel all'indirizzo {host} non risponde da circa mezzo minuto. Controlla che il master sia alimentato e raggiungibile in rete e che la porta del suo server web sia ancora quella configurata. Interruttori, luci e tende restano non disponibili fino ad allora e si ripristinano da soli; questo avviso scompare con la prossima interrogazione riuscita."
     }
+  },
+  "entity": {
+    "binary_sensor": {
+      "weather_rain": {
+        "name": "Stazione meteo pioggia"
+      },
+      "weather_civil_twilight": {
+        "name": "Stazione meteo crepuscolo"
+      },
+      "weather_sensor_error": {
+        "name": "Stazione meteo errore sensore"
+      },
+      "supply_can1": {
+        "name": "Diagnostica alimentazione CAN1"
+      },
+      "supply_can2": {
+        "name": "Diagnostica alimentazione CAN2"
+      },
+      "supply_com1_int": {
+        "name": "Diagnostica Com1 interna"
+      },
+      "supply_com2_int": {
+        "name": "Diagnostica Com2 interna"
+      },
+      "supply_com3_int": {
+        "name": "Diagnostica Com3 interna"
+      },
+      "supply_com3_ext": {
+        "name": "Diagnostica Com3 esterna"
+      },
+      "room_climate_valve": {
+        "name": "Clima ambiente {number} valvola"
+      },
+      "room_climate_alarm": {
+        "name": "Clima ambiente {number} allarme"
+      }
+    },
+    "climate": {
+      "room_climate": {
+        "name": "Clima ambiente {number}"
+      }
+    },
+    "number": {
+      "room_climate_night_setback_heating": {
+        "name": "Clima ambiente {number} riduzione notturna"
+      },
+      "room_climate_absence_setback_heating": {
+        "name": "Clima ambiente {number} riduzione assenza"
+      },
+      "room_climate_set_temp_cooling": {
+        "name": "Clima ambiente {number} setpoint raffrescamento"
+      },
+      "room_climate_night_setback_cooling": {
+        "name": "Clima ambiente {number} riduzione notturna raffrescamento"
+      },
+      "room_climate_absence_setback_cooling": {
+        "name": "Clima ambiente {number} riduzione assenza raffrescamento"
+      },
+      "room_sensor_calibration": {
+        "name": "{unit} calibrazione sonda"
+      }
+    },
+    "sensor": {
+      "weather_temperature": {
+        "name": "Stazione meteo temperatura"
+      },
+      "weather_temperature_felt": {
+        "name": "Stazione meteo temperatura percepita"
+      },
+      "weather_wind_ms": {
+        "name": "Stazione meteo vento"
+      },
+      "weather_sun_east": {
+        "name": "Stazione meteo sole est"
+      },
+      "weather_sun_south": {
+        "name": "Stazione meteo sole sud"
+      },
+      "weather_sun_west": {
+        "name": "Stazione meteo sole ovest"
+      },
+      "weather_twilight": {
+        "name": "Stazione meteo crepuscolo lux"
+      },
+      "room_climate_actual_temp": {
+        "name": "Clima ambiente {number} temperatura effettiva"
+      },
+      "room_climate_set_temp": {
+        "name": "Clima ambiente {number} temperatura nominale"
+      },
+      "diag_voltage_main": {
+        "name": "Diagnostica alimentazione"
+      },
+      "diag_voltage_cpu": {
+        "name": "Diagnostica tensione CPU"
+      },
+      "diag_voltage_backup": {
+        "name": "Diagnostica tensione batteria tampone"
+      },
+      "diag_voltage_keymatrix": {
+        "name": "Diagnostica tensione matrice tasti"
+      },
+      "diag_temp_cpu_base": {
+        "name": "Diagnostica temperatura CPU base"
+      },
+      "diag_temp_cpu_host": {
+        "name": "Diagnostica temperatura CPU host"
+      },
+      "diag_uptime_days": {
+        "name": "Diagnostica tempo di funzionamento"
+      },
+      "diag_serial_errors": {
+        "name": "Diagnostica errori seriali CAN"
+      },
+      "diag_device_identity": {
+        "name": "Diagnostica info dispositivo"
+      }
+    }
+  },
+  "exceptions": {
+    "auth_failed": {
+      "message": "Il master Innoxel ha rifiutato le credenziali: {error}"
+    },
+    "update_failed": {
+      "message": "Non è stato possibile leggere il master Innoxel: {error}"
+    },
+    "slow_update_failed": {
+      "message": "Non è stato possibile leggere la stazione meteo, i timer e il clima dei locali del master Innoxel: {error}"
+    },
+    "calibration_not_kept": {
+      "message": "Il pulsante non ha mantenuto la calibrazione: indica {stored} K invece di {wanted} K. I pulsanti non scendono sotto {minimum} K. Se non viene mantenuto alcun valore, Innoxel indica come causa un tipo di pulsante errato nella configurazione Setup; verifica anche che l'accesso di Home Assistant sul master possa modificare le impostazioni."
+    },
+    "command_failed": {
+      "message": "Il comando per {entity} non è riuscito: {error}"
+    }
   }
 }

@@ -8,8 +8,12 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
+from .errors import command_errors
 
 _LOGGER = logging.getLogger(__name__)
+
+# No limit, as before: the SOAP client queues the requests on its own worker threads.
+PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
@@ -52,6 +56,9 @@ async def async_setup_entry(
 
 
 class InnoxelSwitch(CoordinatorEntity, SwitchEntity):
+    # the name is the channel name from the Innoxel configuration
+    _attr_has_entity_name = True
+
     def __init__(self, coordinator, client, entry_id, mod_index, channel, ch_name):
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
@@ -69,16 +76,21 @@ class InnoxelSwitch(CoordinatorEntity, SwitchEntity):
 
     async def async_turn_on(self, **kwargs) -> None:
         if not self.is_on:
-            await self._client.trigger_out_module(self._mod_index, self._channel)
+            with command_errors(self):
+                await self._client.trigger_out_module(self._mod_index, self._channel)
         await self.coordinator.async_refresh()
 
     async def async_turn_off(self, **kwargs) -> None:
         if self.is_on:
-            await self._client.trigger_out_module(self._mod_index, self._channel)
+            with command_errors(self):
+                await self._client.trigger_out_module(self._mod_index, self._channel)
         await self.coordinator.async_refresh()
 
 
 class InnoxelTimeSwitchSwitch(CoordinatorEntity, SwitchEntity):
+    # the name is the name of the time switch in the Innoxel configuration
+    _attr_has_entity_name = True
+
     def __init__(self, coordinator, client, entry_id, index, name):
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
@@ -93,9 +105,11 @@ class InnoxelTimeSwitchSwitch(CoordinatorEntity, SwitchEntity):
         return ts.get(self._index) == "enabled"
 
     async def async_turn_on(self, **kwargs) -> None:
-        await self._client.set_time_switch_state(self._index, True)
+        with command_errors(self):
+            await self._client.set_time_switch_state(self._index, True)
         await self.coordinator.async_request_refresh()
 
     async def async_turn_off(self, **kwargs) -> None:
-        await self._client.set_time_switch_state(self._index, False)
+        with command_errors(self):
+            await self._client.set_time_switch_state(self._index, False)
         await self.coordinator.async_request_refresh()

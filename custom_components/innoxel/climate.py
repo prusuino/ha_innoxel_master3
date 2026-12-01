@@ -13,12 +13,16 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
+from .errors import command_errors
 
 # Home Assistant 2026.11 moved the climate temperatures to ``native_*``
 # properties (the core converts them into the user's unit system) and
 # deprecates the old names for 2027.11. Older releases only know the old
 # names, so the entity declares whichever set the running core expects.
 _NATIVE_TEMPERATURES = hasattr(ClimateEntity, "native_current_temperature")
+
+# No limit, as before: the SOAP client queues the requests on its own worker threads.
+PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
@@ -48,13 +52,15 @@ class InnoxelRoomClimate(CoordinatorEntity, ClimateEntity):
     _attr_min_temp = 5.0
     _attr_max_temp = 28.0
     _attr_target_temperature_step = 0.5
+    _attr_has_entity_name = True
+    _attr_translation_key = "room_climate"
 
     def __init__(self, coordinator, client, entry_id, idx, room_name):
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
         self._idx = idx
         self._client = client
-        self._attr_name = room_name
+        self._attr_translation_placeholders = {"number": str(idx + 1)}
         self._attr_unique_id = f"innoxel_{entry_id}_rc_{idx}_climate"
 
     def _rc(self) -> dict:
@@ -101,5 +107,6 @@ class InnoxelRoomClimate(CoordinatorEntity, ClimateEntity):
         temp = kwargs.get("temperature")
         if temp is None:
             return
-        await self._client.set_room_climate_temperature(self._idx, temp)
+        with command_errors(self):
+            await self._client.set_room_climate_temperature(self._idx, temp)
         await self.coordinator.async_request_refresh()

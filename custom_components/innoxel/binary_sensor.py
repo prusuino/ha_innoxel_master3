@@ -12,6 +12,9 @@ from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
+# Read-only platform: the coordinators poll, the entities only read their data.
+PARALLEL_UPDATES = 0
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -58,26 +61,31 @@ async def async_setup_entry(
 
     # Weather binary sensors
     weather_entities = [
-        InnoxelWeatherBinarySensor(slow, entry.entry_id, "rain",          "Wetterstation Regen",    BinarySensorDeviceClass.MOISTURE, "mdi:weather-rainy"),
-        InnoxelWeatherBinarySensor(slow, entry.entry_id, "civil_twilight", "Wetterstation Dämmerung", None,                             "mdi:weather-night"),
-        InnoxelWeatherBinarySensor(slow, entry.entry_id, "sensor_error",   "Wetterstation Sensor Fehler", BinarySensorDeviceClass.PROBLEM, "mdi:alert-circle"),
+        # names and icons: entity.binary_sensor.weather_<key> in the translations and in icons.json
+        InnoxelWeatherBinarySensor(slow, entry.entry_id, "rain",           BinarySensorDeviceClass.MOISTURE),
+        InnoxelWeatherBinarySensor(slow, entry.entry_id, "civil_twilight", None),
+        InnoxelWeatherBinarySensor(slow, entry.entry_id, "sensor_error",   BinarySensorDeviceClass.PROBLEM),
     ]
     # Bus supply state diagnostics (on = problem, i.e. anything but "OK")
     supply_entities = [
-        InnoxelSupplyBinarySensor(slow, entry.entry_id, key, name)
-        for key, name in (
-            ("supply_can1",     "Diagnose CAN1 Versorgung"),
-            ("supply_can2",     "Diagnose CAN2 Versorgung"),
-            ("supply_com1_int", "Diagnose Com1 intern"),
-            ("supply_com2_int", "Diagnose Com2 intern"),
-            ("supply_com3_int", "Diagnose Com3 intern"),
-            ("supply_com3_ext", "Diagnose Com3 extern"),
+        # names and icons: entity.binary_sensor.<key> in the translations and in icons.json
+        InnoxelSupplyBinarySensor(slow, entry.entry_id, key)
+        for key in (
+            "supply_can1",
+            "supply_can2",
+            "supply_com1_int",
+            "supply_com2_int",
+            "supply_com3_int",
+            "supply_com3_ext",
         )
     ]
     async_add_entities(entities + weather_entities + supply_entities)
 
 
 class InnoxelBinarySensor(CoordinatorEntity, BinarySensorEntity):
+    # the name is the channel name from the Innoxel configuration
+    _attr_has_entity_name = True
+
     def __init__(self, coordinator, entry_id, mod_index, channel, name):
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
@@ -97,14 +105,16 @@ class InnoxelBinarySensor(CoordinatorEntity, BinarySensorEntity):
 
 
 class InnoxelRoomClimateValve(CoordinatorEntity, BinarySensorEntity):
+    _attr_has_entity_name = True
+    _attr_translation_key = "room_climate_valve"
+
     def __init__(self, coordinator, entry_id, idx, room_name):
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
         self._idx = idx
-        self._attr_name = f"{room_name} Ventil"
+        self._attr_translation_placeholders = {"number": str(idx + 1)}
         self._attr_unique_id = f"innoxel_{entry_id}_rc_{idx}_valve"
         self._attr_device_class = BinarySensorDeviceClass.OPENING
-        self._attr_icon = "mdi:valve"
 
     @property
     def is_on(self) -> bool | None:
@@ -117,13 +127,14 @@ class InnoxelRoomClimateAlarm(CoordinatorEntity, BinarySensorEntity):
 
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_icon = "mdi:thermometer-alert"
+    _attr_has_entity_name = True
+    _attr_translation_key = "room_climate_alarm"
 
     def __init__(self, coordinator, entry_id, idx, room_name):
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
         self._idx = idx
-        self._attr_name = f"{room_name} Alarm"
+        self._attr_translation_placeholders = {"number": str(idx + 1)}
         self._attr_unique_id = f"innoxel_{entry_id}_rc_{idx}_alarm"
 
     def _alarm(self) -> str | None:
@@ -145,13 +156,13 @@ class InnoxelRoomClimateAlarm(CoordinatorEntity, BinarySensorEntity):
 class InnoxelSupplyBinarySensor(CoordinatorEntity, BinarySensorEntity):
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_icon = "mdi:cable-data"
+    _attr_has_entity_name = True
 
-    def __init__(self, coordinator, entry_id, data_key, name):
+    def __init__(self, coordinator, entry_id, data_key):
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
         self._data_key = data_key
-        self._attr_name = name
+        self._attr_translation_key = data_key
         self._attr_unique_id = f"innoxel_{entry_id}_diag_{data_key}"
 
     @property
@@ -174,14 +185,15 @@ class InnoxelSupplyBinarySensor(CoordinatorEntity, BinarySensorEntity):
 
 
 class InnoxelWeatherBinarySensor(CoordinatorEntity, BinarySensorEntity):
-    def __init__(self, coordinator, entry_id, key, name, device_class, icon):
+    _attr_has_entity_name = True
+
+    def __init__(self, coordinator, entry_id, key, device_class):
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
         self._key = key
-        self._attr_name = name
+        self._attr_translation_key = f"weather_{key}"
         self._attr_unique_id = f"innoxel_{entry_id}_weather_{key}"
         self._attr_device_class = device_class
-        self._attr_icon = icon
 
     @property
     def is_on(self) -> bool | None:

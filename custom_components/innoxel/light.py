@@ -8,8 +8,12 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
+from .errors import command_errors
 
 _LOGGER = logging.getLogger(__name__)
+
+# No limit, as before: the SOAP client queues the requests on its own worker threads.
+PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
@@ -39,6 +43,8 @@ async def async_setup_entry(
 class InnoxelLight(CoordinatorEntity, LightEntity):
     _attr_color_mode = ColorMode.BRIGHTNESS
     _attr_supported_color_modes = {ColorMode.BRIGHTNESS}
+    # the name is the channel name from the Innoxel configuration
+    _attr_has_entity_name = True
 
     def __init__(self, coordinator, client, entry_id, mod_index, channel, description):
         super().__init__(coordinator)
@@ -75,9 +81,11 @@ class InnoxelLight(CoordinatorEntity, LightEntity):
             value = round(kwargs[ATTR_BRIGHTNESS] / 255 * 100)
         else:
             value = 100
-        await self._client.set_dim_value(self._mod_index, self._channel, max(1, value))
+        with command_errors(self):
+            await self._client.set_dim_value(self._mod_index, self._channel, max(1, value))
         await self.coordinator.async_refresh()
 
     async def async_turn_off(self, **kwargs) -> None:
-        await self._client.set_dim_value(self._mod_index, self._channel, 0)
+        with command_errors(self):
+            await self._client.set_dim_value(self._mod_index, self._channel, 0)
         await self.coordinator.async_refresh()

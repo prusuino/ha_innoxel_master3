@@ -10,12 +10,17 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
+from .errors import command_errors
 
 _LOGGER = logging.getLogger(__name__)
 
 # Max seconds after a move command during which stop is allowed via last_direction fallback.
 # An Innoxel full travel typically takes 20-60 s; 65 s leaves a small margin for slow shutters.
 _MOVE_TIMEOUT = 65.0
+
+# No limit, as before: the SOAP client queues the requests on its own worker
+# threads, and blinds moved together do not wait for one another.
+PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
@@ -73,6 +78,8 @@ class InnoxelCover(CoordinatorEntity, CoverEntity):
     _attr_supported_features = (
         CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.STOP
     )
+    # the name is the channel name from the Innoxel configuration
+    _attr_has_entity_name = True
 
     def __init__(self, coordinator, client, entry_id,
                  mod_index, pair, ch_up, ch_down, description, in_up, in_down):
@@ -120,20 +127,22 @@ class InnoxelCover(CoordinatorEntity, CoverEntity):
         )
 
     async def _pulse_up(self) -> None:
-        if self._in_up:
-            await self._client.trigger_in_module(*self._in_up)
-        else:
-            await self._client.trigger_out_module(self._mod_index, self._ch_up, "set")
-            await asyncio.sleep(0.15)
-            await self._client.trigger_out_module(self._mod_index, self._ch_up, "clear")
+        with command_errors(self):
+            if self._in_up:
+                await self._client.trigger_in_module(*self._in_up)
+            else:
+                await self._client.trigger_out_module(self._mod_index, self._ch_up, "set")
+                await asyncio.sleep(0.15)
+                await self._client.trigger_out_module(self._mod_index, self._ch_up, "clear")
 
     async def _pulse_down(self) -> None:
-        if self._in_down:
-            await self._client.trigger_in_module(*self._in_down)
-        else:
-            await self._client.trigger_out_module(self._mod_index, self._ch_down, "set")
-            await asyncio.sleep(0.15)
-            await self._client.trigger_out_module(self._mod_index, self._ch_down, "clear")
+        with command_errors(self):
+            if self._in_down:
+                await self._client.trigger_in_module(*self._in_down)
+            else:
+                await self._client.trigger_out_module(self._mod_index, self._ch_down, "set")
+                await asyncio.sleep(0.15)
+                await self._client.trigger_out_module(self._mod_index, self._ch_down, "clear")
 
     async def async_open_cover(self, **kwargs) -> None:
         if self._within_move_timeout() and self._last_direction == "up":
@@ -169,15 +178,17 @@ class InnoxelCover(CoordinatorEntity, CoverEntity):
             direction = None
 
         if direction == "up":
-            if self._in_up:
-                await self._client.trigger_in_module(*self._in_up)
-            else:
-                await self._client.trigger_out_module(self._mod_index, self._ch_up)
+            with command_errors(self):
+                if self._in_up:
+                    await self._client.trigger_in_module(*self._in_up)
+                else:
+                    await self._client.trigger_out_module(self._mod_index, self._ch_up)
         elif direction == "down":
-            if self._in_down:
-                await self._client.trigger_in_module(*self._in_down)
-            else:
-                await self._client.trigger_out_module(self._mod_index, self._ch_down)
+            with command_errors(self):
+                if self._in_down:
+                    await self._client.trigger_in_module(*self._in_down)
+                else:
+                    await self._client.trigger_out_module(self._mod_index, self._ch_down)
         else:
             _LOGGER.debug("Cover '%s': stop called with no active direction — nothing sent", self.name)
 
@@ -210,6 +221,8 @@ class InnoxelBlindCover(CoordinatorEntity, CoverEntity):
         | CoverEntityFeature.STOP_TILT
         | CoverEntityFeature.SET_TILT_POSITION
     )
+    # the name is the channel name from the Innoxel configuration
+    _attr_has_entity_name = True
 
     def __init__(self, coordinator, client, entry_id, mod_index, channel, name):
         super().__init__(coordinator)
@@ -256,31 +269,39 @@ class InnoxelBlindCover(CoordinatorEntity, CoverEntity):
         }
 
     async def async_open_cover(self, **kwargs) -> None:
-        await self._client.set_blind_position(self._mod_index, self._channel, position=0)
+        with command_errors(self):
+            await self._client.set_blind_position(self._mod_index, self._channel, position=0)
 
     async def async_close_cover(self, **kwargs) -> None:
-        await self._client.set_blind_position(self._mod_index, self._channel, position=1000)
+        with command_errors(self):
+            await self._client.set_blind_position(self._mod_index, self._channel, position=1000)
 
     async def async_set_cover_position(self, **kwargs) -> None:
         ha_pos = kwargs["position"]
-        await self._client.set_blind_position(
-            self._mod_index, self._channel, position=(100 - ha_pos) * 10
-        )
+        with command_errors(self):
+            await self._client.set_blind_position(
+                self._mod_index, self._channel, position=(100 - ha_pos) * 10
+            )
 
     async def async_open_cover_tilt(self, **kwargs) -> None:
-        await self._client.set_blind_position(self._mod_index, self._channel, tilt=0)
+        with command_errors(self):
+            await self._client.set_blind_position(self._mod_index, self._channel, tilt=0)
 
     async def async_close_cover_tilt(self, **kwargs) -> None:
-        await self._client.set_blind_position(self._mod_index, self._channel, tilt=1000)
+        with command_errors(self):
+            await self._client.set_blind_position(self._mod_index, self._channel, tilt=1000)
 
     async def async_set_cover_tilt_position(self, **kwargs) -> None:
         ha_tilt = kwargs["tilt_position"]
-        await self._client.set_blind_position(
-            self._mod_index, self._channel, tilt=(100 - ha_tilt) * 10
-        )
+        with command_errors(self):
+            await self._client.set_blind_position(
+                self._mod_index, self._channel, tilt=(100 - ha_tilt) * 10
+            )
 
     async def async_stop_cover(self, **kwargs) -> None:
-        await self._client.halt_blind(self._mod_index, self._channel)
+        with command_errors(self):
+            await self._client.halt_blind(self._mod_index, self._channel)
 
     async def async_stop_cover_tilt(self, **kwargs) -> None:
-        await self._client.halt_blind(self._mod_index, self._channel)
+        with command_errors(self):
+            await self._client.halt_blind(self._mod_index, self._channel)

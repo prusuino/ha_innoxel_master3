@@ -8,7 +8,7 @@
 [![Validate](https://github.com/prusuino/ha_innoxel_master3/actions/workflows/validate.yml/badge.svg)](https://github.com/prusuino/ha_innoxel_master3/actions/workflows/validate.yml)
 [![Tests](https://github.com/prusuino/ha_innoxel_master3/actions/workflows/tests.yml/badge.svg)](https://github.com/prusuino/ha_innoxel_master3/actions/workflows/tests.yml)
 [![Home Assistant](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fprusuino%2Fha_innoxel_master3%2Fmain%2Fhacs.json&query=%24.homeassistant&label=Home%20Assistant&suffix=%2B&color=41BDF5)](https://www.home-assistant.io/)
-[![Quality scale](https://img.shields.io/badge/Quality%20Scale-Bronze-cd7f32.svg)](https://developers.home-assistant.io/docs/core/integration-quality-scale/)
+[![Quality scale](https://img.shields.io/badge/Quality%20Scale-Gold-d4af37.svg)](https://developers.home-assistant.io/docs/core/integration-quality-scale/)
 [![Downloads](https://img.shields.io/github/downloads/prusuino/ha_innoxel_master3/total?label=Downloads&color=brightgreen)](https://github.com/prusuino/ha_innoxel_master3/releases)
 <a href="https://www.buymeacoffee.com/prusuino"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="20"></a>
 
@@ -24,7 +24,7 @@ A native Home Assistant custom integration for the **Innoxel Master 3** home aut
 - **Switches, time switches and dimmers**: outputs are polled every second, everything else every ten seconds.
 - **Room climate**: a climate entity per room, the setback temperatures as numbers, optional cooling, and the calibration of the room sensors.
 - **Weather station and master diagnostics**: temperature, wind, sun brightness east/south/west, twilight and rain, plus the master's voltages, CPU temperatures and uptime.
-- **Stable entity ids**: the same in every Home Assistant language.
+- **Stable entity ids**: an entity keeps the id it was created with; the fixed names are available in English, German, French and Italian.
 - **Set up in a minute**: the master is found on the network (SSDP), you only add the credentials; a re-authentication prompt when they change; German, English, French and Italian.
 
 ## Why this exists
@@ -48,8 +48,8 @@ Protocol details were informed by the community reference project [matthsc/innox
 | `climate` + `sensor` + `binary_sensor` | `masterRoomClimateModule` | Target/actual temperature, valve open state, firmware-reported heating/cooling action, thermostat alarm (diagnostic) |
 | `number` | `masterRoomClimateModule` | Adjustable night-setback and absence-setback temperatures per room; optional cooling setpoint and cooling setbacks (enable via the integration options if your system actively cools) |
 | `number` | `masterInModule` | **Sensor calibration**: one number per push-button unit with a built-in room temperature sensor — the correction in kelvin that the unit adds to what it measures. See [Calibrating the room sensors](#calibrating-the-room-sensors) |
-| `sensor` + `binary_sensor` (diagnostics) | `getDeviceStateList` | Master hardware health: supply/CPU/backup-battery/key-matrix voltages, CPU temperatures, uptime, serial error counters, CAN/Com bus supply states (as problem sensors). These entities become unavailable when the diagnostics read keeps failing, see [Polling](#polling) |
-| `sensor` (diagnostics, "Diagnose Geräteinfo") | `getDeviceIdentityList` + `getDeviceVersionList` | Master identity, read once at startup: state is the location name (falls back to the model); attributes carry model, manufacturer, MAC address, UUID, location, installation details, firmware and hardware version |
+| `sensor` + `binary_sensor` (diagnostics) | `getDeviceStateList` | Master hardware health: supply/CPU/backup-battery/key-matrix voltages, CPU temperatures, uptime, serial error counters, CAN/Com bus supply states (as problem sensors). These entities become unavailable when the diagnostics read keeps failing, see [Polling](#polling). **Disabled by default** on a new installation: the CPU voltage, the key-matrix voltage and the two CPU temperatures (*Diagnostics CPU voltage*, *Diagnostics key matrix voltage*, *Diagnostics base CPU temperature*, *Diagnostics host CPU temperature*; in German *Diagnose Spannung CPU*, *Diagnose Spannung Tastenmatrix*, *Diagnose Temperatur Basis-CPU*, *Diagnose Temperatur Host-CPU*) — enable them on the device page if you want them; entities that exist already stay enabled |
+| `sensor` (diagnostics, "Diagnostics device info" / "Diagnose Geräteinfo") | `getDeviceIdentityList` + `getDeviceVersionList` | Master identity, read once at startup: state is the location name (falls back to the model); attributes carry model, manufacturer, MAC address, UUID, location, installation details, firmware and hardware version |
 
 **Note on the uptime sensor:** it reports the master's `statisticsTotalRunTime`, which counts operating time since the last complete power interruption (cold start). Warm restarts — e.g. a configuration upload from the INNOXEL Setup software — do **not** reset it, so it can show more days than the "runtime" visible in INNOXEL Setup after an upload. The SOAP protocol exposes no time-since-last-boot value.
 
@@ -57,9 +57,25 @@ All entity names, room labels, and channel descriptions are read live from your 
 
 ### Entity ids
 
-Entity ids do not depend on your Home Assistant language. Home Assistant's entity registry generates every object id from the entity's name, which the integration builds from the module address plus the channel name in your Innoxel configuration (switches, covers, dimmers, output status, Motor G2 blinds) or from a fixed label (weather station, room climate, time switches, diagnostics). On a fresh installation: an OutModule switch channel named `Kitchen light` on module 1, channel 3 becomes `switch.o01_3_kitchen_light`; a cover pair becomes `cover.o02_k0_<name>` (the up channel's name without its ` auf` suffix); a dimmer channel becomes `light.d01_2_<name>`; a physical output status becomes `binary_sensor.o45_2_<name>`; a Motor G2 blind becomes `cover.b01_0_<name>`; room climate entities become `climate.raumklima_1`, `sensor.raumklima_1_ist_temp`, `sensor.raumklima_1_soll_temp` and `number.raumklima_1_nachtabsenkung`; weather and diagnostics entities become e.g. `sensor.wetterstation_temperatur`, `binary_sensor.wetterstation_regen`, `sensor.diagnose_uptime` and `binary_sensor.diagnose_can1_versorgung`; a time switch takes its name from the Innoxel configuration. The id is derived once, when the entity is first created: renaming a channel in INNOXEL Setup later updates the displayed name but keeps the id, and any entity can be renamed in its settings at any time.
+The entity id of a new entity is derived once, when the entity is first created, by Home Assistant's entity registry: from the device name (`innoxel_master_3` unless your master reports another name) followed by the entity's name. Entities that exist already keep the id they have, whatever version or language created them.
 
-Installations set up with version 1.5.x or older keep the ids they already have (`sensor.innoxel_weather_temperature`, `climate.innoxel_rc00`, `sensor.innoxel_diag_uptime_days`, `switch.innoxel_ts_0`, `cover.innoxel_b01_0`, ...): the entity registry owns them, and the unique ids they are keyed on have not changed. Entity names are unchanged as well.
+- **Channels** take their name from your Innoxel configuration, in every language: an OutModule switch channel named `Kitchen light` on module 1, channel 3 becomes `switch.innoxel_master_3_o01_3_kitchen_light`; a cover pair becomes `cover.innoxel_master_3_o02_k0_<name>` (the up channel's name without its ` auf` suffix); a dimmer channel becomes `light.innoxel_master_3_d01_2_<name>`; a physical output status becomes `binary_sensor.innoxel_master_3_o45_2_<name>`; a Motor G2 blind becomes `cover.innoxel_master_3_b01_0_<name>`; a time switch takes its name from the Innoxel configuration.
+- **Weather station, room climate, diagnostics and sensor calibration** have fixed names, translated into English, German, French and Italian. A new entity gets its id from the name in the language of your Home Assistant:
+
+| Entity | Home Assistant in English | Home Assistant in German |
+|---|---|---|
+| Room climate | `climate.innoxel_master_3_room_climate_1` | `climate.innoxel_master_3_raumklima_1` |
+| Actual / target temperature | `sensor.innoxel_master_3_room_climate_1_actual_temperature`, `…_target_temperature` | `sensor.innoxel_master_3_raumklima_1_ist_temp`, `…_soll_temp` |
+| Night setback | `number.innoxel_master_3_room_climate_1_night_setback` | `number.innoxel_master_3_raumklima_1_nachtabsenkung` |
+| Outside temperature | `sensor.innoxel_master_3_weather_station_temperature` | `sensor.innoxel_master_3_wetterstation_temperatur` |
+| Rain | `binary_sensor.innoxel_master_3_weather_station_rain` | `binary_sensor.innoxel_master_3_wetterstation_regen` |
+| Uptime | `sensor.innoxel_master_3_diagnostics_uptime` | `sensor.innoxel_master_3_diagnose_uptime` |
+| CAN1 supply | `binary_sensor.innoxel_master_3_diagnostics_can1_supply` | `binary_sensor.innoxel_master_3_diagnose_can1_versorgung` |
+| Sensor calibration | `number.innoxel_master_3_<first key>_sensor_calibration` | `number.innoxel_master_3_<first key>_fuhler_kalibrierung` |
+
+French and Italian work the same way (`sensor.innoxel_master_3_station_meteo_temperature`, `sensor.innoxel_master_3_stazione_meteo_temperatura`). Up to version 1.10.3 the fixed names were the German ones in every language, so an English, French or Italian installation made before has German-based ids and keeps them; only the displayed names are translated now. Renaming a channel in INNOXEL Setup later updates the displayed name but keeps the id, and any entity can be renamed in its settings at any time.
+
+Installations set up with version 1.5.x or older keep the ids they already have (`sensor.innoxel_weather_temperature`, `climate.innoxel_rc00`, `sensor.innoxel_diag_uptime_days`, `switch.innoxel_ts_0`, `cover.innoxel_b01_0`, ...): the entity registry owns them, and the unique ids they are keyed on have not changed.
 
 ## Options
 
@@ -73,7 +89,7 @@ Cooling controls (cooling setpoint, cooling night/absence setbacks) are **off by
 
 The room temperature is measured by a sensor inside an Innoxel push-button unit. Depending on where the unit is mounted, the sensor reads too high or too low: the electronics warm it, and the wall behind it has a temperature of its own. Innoxel therefore lets you calibrate each sensor — a correction in kelvin that the unit adds to its measurement. The master's web app has this under *List of bus devices → In modules → sensor calibration* ([Innoxel's instructions](https://quibion.freshdesk.com/support/solutions/articles/47001280941-temperaturf%C3%BChler-kalibrieren)).
 
-The integration finds the push-button units with an active room temperature sensor and adds a number entity for each, named after the unit's first key (which usually names the room) followed by *Fühler-Kalibrierung*. It shows the correction stored in the unit and writes a new one, in steps of 0.1 K; the attribute `temperature` shows what the sensor reports with it. The entities are in the device's *Configuration* group.
+The integration finds the push-button units with an active room temperature sensor and adds a number entity for each, named after the unit's first key (which usually names the room) followed by *sensor calibration* (*Fühler-Kalibrierung* in German). It shows the correction stored in the unit and writes a new one, in steps of 0.1 K; the attribute `temperature` shows what the sensor reports with it. The entities are in the device's *Configuration* group.
 
 How to use it: put a reference thermometer next to the unit (Innoxel recommends about 10 cm away at the same height, and five minutes of patience), compare it with the attribute `temperature`, and change the number by the difference. A sensor that shows 21.3 °C where the reference shows 20.4 °C needs 0.9 K less: from −3.0 to −3.9. The unit takes a few seconds to store the value.
 
@@ -225,7 +241,7 @@ When the master has not answered the one-second poll for about half a minute, a 
 
 ## Quality scale
 
-The integration declares **Bronze** on the [Home Assistant integration quality scale](https://developers.home-assistant.io/docs/core/integration-quality-scale/): a config flow with tests, unique ids for every entity, brand images, installation and removal instructions, a connection check before an entry is created, no duplicate entries, runtime data on the config entry, and the other Bronze rules. The tier is self-assessed, as it is for every custom integration; the per-rule status, including what is still open for Silver and Gold, is in `custom_components/innoxel/quality_scale.yaml`.
+The integration declares **Gold** on the [Home Assistant integration quality scale](https://developers.home-assistant.io/docs/core/integration-quality-scale/). Bronze: a config flow with tests, unique ids for every entity, brand images, installation and removal instructions, a connection check before an entry is created, no duplicate entries, runtime data on the config entry. Silver on top of it: entities turn unavailable when the master cannot be read and that is logged once, rejected credentials start a re-authentication dialog, entries unload cleanly, every setup and options parameter is documented, a command the master does not take is reported as a translated error, parallel updates are declared, and the tests cover more than 95 % of the code against a faked master (the test workflow fails below that). Gold on top of that: one device for the master, found on the network by itself (SSDP) and followed when its address changes, channels of a new configuration added without a manual reload, a device the master no longer provides can be deleted, a diagnostics download, a repair notice, the fixed entity names, the icons and the error messages from the translation files in English, German, French and Italian, rarely needed diagnostics disabled by default, and documentation of the data updates, use cases, examples, known limitations and troubleshooting. Open for Platinum: strict typing. The tier is self-assessed, as it is for every custom integration; the per-rule status is in `custom_components/innoxel/quality_scale.yaml`.
 
 ## Known limitations
 
