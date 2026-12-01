@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.11.0 — 2026-12-01
 
 - **Quality scale: Gold.** The integration now meets the Silver and Gold rules of the Home Assistant integration quality scale (before: Bronze). The fixed entity names (weather station, room climate, diagnostics, sensor calibration) and all icons moved from the code to the translation files and `icons.json`; the messages for a failed poll, rejected credentials and a calibration a unit does not keep are translated; every platform declares its parallel updates; a device the master no longer provides can be deleted on its device page; and the tests now set up every platform against a faked master and cover 99 % of the code (the test workflow fails below 95 %).
 - **New: the fixed names in English, French and Italian.** Until now the weather station, room climate, diagnostics and sensor calibration entities had German names in every language (*Wetterstation Temperatur*, *Raumklima 1 Nachtabsenkung*, *Diagnose Uptime*). They are now translated: *Weather station temperature*, *Station météo température*, *Stazione meteo temperatura*. **German is unchanged, character for character.** Names of channels, blinds, dimmers and time switches come from your Innoxel configuration as before.
