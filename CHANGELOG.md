@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.1 — 2026-12-11
+
+- **No more deprecation warnings about the device info on Home Assistant 2026.12.** At every start the log named five places where the integration set a field of the device info after creating it (software and hardware version, network address, configuration link, serial number), which Home Assistant no longer wants from 2027.12 on. The device info is now built in one go, for current and for older Home Assistant alike. Nothing changes for the device and its entities.
+
 ## 1.11.0 — 2026-12-01
 
 - **Quality scale: Gold.** The integration now meets the Silver and Gold rules of the Home Assistant integration quality scale (before: Bronze). The fixed entity names (weather station, room climate, diagnostics, sensor calibration) and all icons moved from the code to the translation files and `icons.json`; the messages for a failed poll, rejected credentials and a calibration a unit does not keep are translated; every platform declares its parallel updates; a device the master no longer provides can be deleted on its device page; and the tests now set up every platform against a faked master and cover 99 % of the code (the test workflow fails below 95 %).

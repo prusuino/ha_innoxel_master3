@@ -1,6 +1,6 @@
 from datetime import timedelta
 import logging
-from typing import Any
+from typing import Any, cast
 import re
 import time
 import unicodedata
@@ -209,23 +209,27 @@ class InnoxelCoordinator(DataUpdateCoordinator):
     @property
     def device_info(self) -> DeviceInfo:
         d = self.device_data
-        info = DeviceInfo(
-            identifiers={(DOMAIN, self.entry_id)},
-            name=d.get("friendly_name") or "INNOXEL Master 3",
-            manufacturer=d.get("manufacturer") or "ZidaTech AG",
-            model=d.get("model") or "INNOXEL Master 3",
-        )
+        # Collected as keywords and built in one go: device infos are
+        # dataclasses from Home Assistant 2026.12 on and typed dicts before,
+        # and setting a key afterwards is deprecated there.
+        fields: dict[str, Any] = {
+            "identifiers": {(DOMAIN, self.entry_id)},
+            "name": d.get("friendly_name") or "INNOXEL Master 3",
+            "manufacturer": d.get("manufacturer") or "ZidaTech AG",
+            "model": d.get("model") or "INNOXEL Master 3",
+        }
         if d.get("sw_version"):
-            info["sw_version"] = d["sw_version"]
+            fields["sw_version"] = d["sw_version"]
         if d.get("hw_version"):
-            info["hw_version"] = d["hw_version"]
+            fields["hw_version"] = d["hw_version"]
         if d.get("mac"):
-            info["connections"] = {(CONNECTION_NETWORK_MAC, format_mac(d["mac"]))}
+            fields["connections"] = {(CONNECTION_NETWORK_MAC, format_mac(d["mac"]))}
         if d.get("configuration_url"):
-            info["configuration_url"] = d["configuration_url"]
+            fields["configuration_url"] = d["configuration_url"]
         if d.get("uuid"):
-            info["serial_number"] = d["uuid"].removeprefix("uuid:")
-        return info
+            fields["serial_number"] = d["uuid"].removeprefix("uuid:")
+        build: Any = DeviceInfo
+        return cast(DeviceInfo, build(**fields))
 
     async def _load_device_data(self) -> None:
         ns = {"u": SOAP_NS}
