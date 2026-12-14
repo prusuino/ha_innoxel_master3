@@ -3,7 +3,7 @@
 ![Innoxel Master 3](assets/readme_header.png)
 
 [![marketplace_badge](https://img.shields.io/badge/Marketplace-Default-41BDF5.svg)](https://hacs.xyz/docs/marketplace/)
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://github.com/prusuino/ha_innoxel_master3/blob/main/LICENSE)
 [![Release](https://img.shields.io/github/v/release/prusuino/ha_innoxel_master3)](https://github.com/prusuino/ha_innoxel_master3/releases)
 [![Validate](https://github.com/prusuino/ha_innoxel_master3/actions/workflows/validate.yml/badge.svg)](https://github.com/prusuino/ha_innoxel_master3/actions/workflows/validate.yml)
 [![Tests](https://github.com/prusuino/ha_innoxel_master3/actions/workflows/tests.yml/badge.svg)](https://github.com/prusuino/ha_innoxel_master3/actions/workflows/tests.yml)
@@ -37,8 +37,8 @@ Protocol details were informed by the community reference project [matthsc/innox
 
 | Platform | Source | Notes |
 |---|---|---|
-| `cover` | `masterOutModule` with `"Motor"` in the description | Full-travel movement via matching virtual `masterInModule` channel (`autoImpulse`) when found; otherwise falls back to a short output pulse. See [Cover behavior](#cover-behavior) below. |
-| `cover` (Motor G2, **experimental**) | `masterBlindModule` | Blinds on INNOXEL Motor G2 modules with real position + slat-tilt feedback: set position, set tilt, stop. See [Motor G2 modules](#motor-g2-modules-experimental) below. |
+| `cover` | `masterOutModule` with `"Motor"` in the description | Full-travel movement via matching virtual `masterInModule` channel (`autoImpulse`) when found; otherwise falls back to a short output pulse. See [Cover behavior](https://github.com/prusuino/ha_innoxel_master3#cover-behavior) below. |
+| `cover` (Motor G2, **experimental**) | `masterBlindModule` | Blinds on INNOXEL Motor G2 modules with real position + slat-tilt feedback: set position, set tilt, stop. See [Motor G2 modules](https://github.com/prusuino/ha_innoxel_master3#motor-g2-modules-experimental) below. |
 | `switch` | `masterOutModule` with `"Switch"` or `"Virtuell"` in the description | Toggle-based |
 | `switch` (time switch) | `masterTimeSwitchModule` | Enable/disable a schedule |
 | `light` | `masterDimModule` | Brightness only |
@@ -47,8 +47,8 @@ Protocol details were informed by the community reference project [matthsc/innox
 | `binary_sensor` | `masterOutModule` — every `"In 8 / Out 8"` module at any index (their out channels are status LEDs), plus other output modules from index 45 on whose description contains neither `"Switch"` nor `"Virtuell"` | Physical output status, read-only |
 | `climate` + `sensor` + `binary_sensor` | `masterRoomClimateModule` | Target/actual temperature, valve open state, firmware-reported heating/cooling action, thermostat alarm (diagnostic) |
 | `number` | `masterRoomClimateModule` | Adjustable night-setback and absence-setback temperatures per room; optional cooling setpoint and cooling setbacks (enable via the integration options if your system actively cools) |
-| `number` | `masterInModule` | **Sensor calibration**: one number per push-button unit with a built-in room temperature sensor — the correction in kelvin that the unit adds to what it measures. See [Calibrating the room sensors](#calibrating-the-room-sensors) |
-| `sensor` + `binary_sensor` (diagnostics) | `getDeviceStateList` | Master hardware health: supply/CPU/backup-battery/key-matrix voltages, CPU temperatures, uptime, serial error counters, CAN/Com bus supply states (as problem sensors). These entities become unavailable when the diagnostics read keeps failing, see [Polling](#polling). **Disabled by default** on a new installation: the CPU voltage, the key-matrix voltage and the two CPU temperatures (*Diagnostics CPU voltage*, *Diagnostics key matrix voltage*, *Diagnostics base CPU temperature*, *Diagnostics host CPU temperature*; in German *Diagnose Spannung CPU*, *Diagnose Spannung Tastenmatrix*, *Diagnose Temperatur Basis-CPU*, *Diagnose Temperatur Host-CPU*) — enable them on the device page if you want them; entities that exist already stay enabled |
+| `number` | `masterInModule` | **Sensor calibration**: one number per push-button unit with a built-in room temperature sensor — the correction in kelvin that the unit adds to what it measures. See [Calibrating the room sensors](https://github.com/prusuino/ha_innoxel_master3#calibrating-the-room-sensors) |
+| `sensor` + `binary_sensor` (diagnostics) | `getDeviceStateList` | Master hardware health: supply/CPU/backup-battery/key-matrix voltages, CPU temperatures, uptime, serial error counters, CAN/Com bus supply states (as problem sensors). These entities become unavailable when the diagnostics read keeps failing, see [Polling](https://github.com/prusuino/ha_innoxel_master3#polling). **Disabled by default** on a new installation: the CPU voltage, the key-matrix voltage and the two CPU temperatures (*Diagnostics CPU voltage*, *Diagnostics key matrix voltage*, *Diagnostics base CPU temperature*, *Diagnostics host CPU temperature*; in German *Diagnose Spannung CPU*, *Diagnose Spannung Tastenmatrix*, *Diagnose Temperatur Basis-CPU*, *Diagnose Temperatur Host-CPU*) — enable them on the device page if you want them; entities that exist already stay enabled |
 | `sensor` (diagnostics, "Diagnostics device info" / "Diagnose Geräteinfo") | `getDeviceIdentityList` + `getDeviceVersionList` | Master identity, read once at startup: state is the location name (falls back to the model); attributes carry model, manufacturer, MAC address, UUID, location, installation details, firmware and hardware version |
 
 **Note on the uptime sensor:** it reports the master's `statisticsTotalRunTime`, which counts operating time since the last complete power interruption (cold start). Warm restarts — e.g. a configuration upload from the INNOXEL Setup software — do **not** reset it, so it can show more days than the "runtime" visible in INNOXEL Setup after an upload. The SOAP protocol exposes no time-since-last-boot value.
@@ -256,7 +256,7 @@ This integration is provided **as-is, without any warranty**. It controls real h
 
 Copyright (C) 2026 prusuino
 
-Source code: GNU General Public License v3.0 (GPL-3.0) — see [LICENSE](LICENSE). You may use, change and share it; if you pass it on, changed or built into something else, that has to be under the same licence and with its source code. It comes without any warranty. Not affiliated with Innoxel.
+Source code: GNU General Public License v3.0 (GPL-3.0) — see [LICENSE](https://github.com/prusuino/ha_innoxel_master3/blob/main/LICENSE). You may use, change and share it; if you pass it on, changed or built into something else, that has to be under the same licence and with its source code. It comes without any warranty. Not affiliated with Innoxel.
 
 ## Related integrations
 
