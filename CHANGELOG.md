@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.11.2 — 2026-12-15
+
+- **README rewritten.** Short highlights at the top, the features as chapters of their own before the installation, then automations and troubleshooting. All links are full links, so they also work where the README is shown outside GitHub.
+- Nothing changes in how the integration works.
+
 ## 1.11.1 — 2026-12-11
 
 - **No more deprecation warnings about the device info on Home Assistant 2026.12.** At every start the log named five places where the integration set a field of the device info after creating it (software and hardware version, network address, configuration link, serial number), which Home Assistant no longer wants from 2027.12 on. The device info is now built in one go, for current and for older Home Assistant alike. Nothing changes for the device and its entities.
