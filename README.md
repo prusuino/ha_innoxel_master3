@@ -18,14 +18,18 @@ A native Home Assistant custom integration for the **Innoxel Master 3** home aut
 
 ## Highlights
 
-- **Local and direct**: talks SOAP to the master on your own network — no cloud, no MQTT bridge, no extra gateway.
-- **Nothing to map by hand**: channels, names and rooms are read from the master's own configuration, and a new upload from the INNOXEL Setup software is picked up automatically.
-- **Blinds that travel all the way**: a cover triggers the matching virtual input channel, so one command is a full run to the end position instead of a short jog; Motor G2 blinds with position and tilt are supported experimentally.
-- **Switches, time switches and dimmers**: outputs are polled every second, everything else every ten seconds.
-- **Room climate**: a climate entity per room, the setback temperatures as numbers, optional cooling, and the calibration of the room sensors.
-- **Weather station and master diagnostics**: temperature, wind, sun brightness east/south/west, twilight and rain, plus the master's voltages, CPU temperatures and uptime.
-- **Stable entity ids**: an entity keeps the id it was created with; the fixed names are available in English, German, French and Italian.
-- **Set up in a minute**: the master is found on the network (SSDP), you only add the credentials; a re-authentication prompt when they change; German, English, French and Italian.
+- **Blinds that travel all the way**: one command is a full run to the end position, not a short jog
+- **Nothing to map by hand**: channels, names and rooms are read from the master's own configuration
+- **Local and direct**: SOAP to the master on your own network, no cloud and no gateway
+- **Switches, time switches and dimmers**: the outputs are polled every second
+- **Room climate**: a climate entity per room, with the setback temperatures and the sensor calibration as numbers
+- **Weather station**: temperature, wind, sun brightness east/south/west, twilight and rain
+- **Master diagnostics**: voltages, CPU temperatures, uptime and bus supply states
+- **Set up in a minute**: the master is found on the network, you only add the credentials
+
+[![Open in Marketplace](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=prusuino&repository=ha_innoxel_master3&category=integration)
+
+A new upload from the INNOXEL Setup software is picked up automatically, and an entity keeps the id it was created with. The setup dialogs and the fixed entity names are available in English, German, French and Italian.
 
 ## Why this exists
 
@@ -77,26 +81,6 @@ French and Italian work the same way (`sensor.innoxel_master_3_station_meteo_tem
 
 Installations set up with version 1.5.x or older keep the ids they already have (`sensor.innoxel_weather_temperature`, `climate.innoxel_rc00`, `sensor.innoxel_diag_uptime_days`, `switch.innoxel_ts_0`, `cover.innoxel_b01_0`, ...): the entity registry owns them, and the unique ids they are keyed on have not changed.
 
-## Options
-
-The **Configure** dialog (**Settings → Devices & Services → Innoxel Master 3 → Configure**) shows the connection settings — IP address, port and username pre-filled, the password field empty — so you can review or change them at any time after setup, e.g. after changing the Innoxel user's password or the master's IP address. Leave the password field empty to keep the stored password. Changes are verified against the device before being applied; the integration then reloads automatically.
-
-If the master rejects the stored credentials (for example after the password was changed on the master first), the integration stops polling and Home Assistant shows a **Re-authenticate** prompt on the integration card. Enter the current username and password there — they are verified against the master, stored, and the integration reloads. Nothing else needs to be re-added.
-
-Cooling controls (cooling setpoint, cooling night/absence setbacks) are **off by default**, since most Innoxel installations only heat. Enable them in the setup dialog or later via the same Configure dialog — the entities appear/disappear automatically.
-
-## Calibrating the room sensors
-
-The room temperature is measured by a sensor inside an Innoxel push-button unit. Depending on where the unit is mounted, the sensor reads too high or too low: the electronics warm it, and the wall behind it has a temperature of its own. Innoxel therefore lets you calibrate each sensor — a correction in kelvin that the unit adds to its measurement. The master's web app has this under *List of bus devices → In modules → sensor calibration* ([Innoxel's instructions](https://quibion.freshdesk.com/support/solutions/articles/47001280941-temperaturf%C3%BChler-kalibrieren)).
-
-The integration finds the push-button units with an active room temperature sensor and adds a number entity for each, named after the unit's first key (which usually names the room) followed by *sensor calibration* (*Fühler-Kalibrierung* in German). It shows the correction stored in the unit and writes a new one, in steps of 0.1 K; the attribute `temperature` shows what the sensor reports with it. The entities are in the device's *Configuration* group.
-
-How to use it: put a reference thermometer next to the unit (Innoxel recommends about 10 cm away at the same height, and five minutes of patience), compare it with the attribute `temperature`, and change the number by the difference. A sensor that shows 21.3 °C where the reference shows 20.4 °C needs 0.9 K less: from −3.0 to −3.9. The unit takes a few seconds to store the value.
-
-The units are not exact about it, seen on a Master 3 with firmware 1.11: a change of only 0.1 K is often ignored or lands 0.1 K beside the value asked for. The integration takes care of that — it reads the value back and asks for the remaining difference again until the unit shows exactly what you set, which can take up to half a minute. A unit does not go below −5 K. If a unit keeps no value at all, the integration reports an error; Innoxel names a wrong push-button type in the Setup configuration as the cause.
-
-The value is written into the unit, exactly as the web app does it — it changes what the Innoxel system itself measures and regulates with, not only what Home Assistant shows. Units whose sensor is switched off in the configuration get no entity. Humidity sensors can be calibrated in the web app only.
-
 ## Cover behavior
 
 Innoxel distinguishes two ways to drive a motorized cover:
@@ -121,6 +105,37 @@ INNOXEL Motor 4 x 230 VAC G2 / Motor 4 x 24 VDC G2 modules (with INNOXEL Master 
 Discovery is tolerant: installations without G2 hardware (or with older firmware) simply get no such entities, nothing else changes.
 
 **This feature is experimental.** It was implemented from the INNOXEL WebApp SOAP protocol without G2 hardware available for testing. In particular the position scale direction (raw `0` = fully open) is an assumption. If you own Motor G2 modules, feedback is very welcome — please [open an issue](https://github.com/prusuino/ha_innoxel_master3/issues) and mention whether position, tilt, and direction behave correctly.
+
+## Options
+
+The **Configure** dialog (**Settings → Devices & Services → Innoxel Master 3 → Configure**) shows the connection settings — IP address, port and username pre-filled, the password field empty — so you can review or change them at any time after setup, e.g. after changing the Innoxel user's password or the master's IP address. Leave the password field empty to keep the stored password. Changes are verified against the device before being applied; the integration then reloads automatically.
+
+If the master rejects the stored credentials (for example after the password was changed on the master first), the integration stops polling and Home Assistant shows a **Re-authenticate** prompt on the integration card. Enter the current username and password there — they are verified against the master, stored, and the integration reloads. Nothing else needs to be re-added.
+
+Cooling controls (cooling setpoint, cooling night/absence setbacks) are **off by default**, since most Innoxel installations only heat. Enable them in the setup dialog or later via the same Configure dialog — the entities appear/disappear automatically.
+
+## Calibrating the room sensors
+
+The room temperature is measured by a sensor inside an Innoxel push-button unit. Depending on where the unit is mounted, the sensor reads too high or too low: the electronics warm it, and the wall behind it has a temperature of its own. Innoxel therefore lets you calibrate each sensor — a correction in kelvin that the unit adds to its measurement. The master's web app has this under *List of bus devices → In modules → sensor calibration* ([Innoxel's instructions](https://quibion.freshdesk.com/support/solutions/articles/47001280941-temperaturf%C3%BChler-kalibrieren)).
+
+The integration finds the push-button units with an active room temperature sensor and adds a number entity for each, named after the unit's first key (which usually names the room) followed by *sensor calibration* (*Fühler-Kalibrierung* in German). It shows the correction stored in the unit and writes a new one, in steps of 0.1 K; the attribute `temperature` shows what the sensor reports with it. The entities are in the device's *Configuration* group.
+
+How to use it: put a reference thermometer next to the unit (Innoxel recommends about 10 cm away at the same height, and five minutes of patience), compare it with the attribute `temperature`, and change the number by the difference. A sensor that shows 21.3 °C where the reference shows 20.4 °C needs 0.9 K less: from −3.0 to −3.9. The unit takes a few seconds to store the value.
+
+The units are not exact about it, seen on a Master 3 with firmware 1.11: a change of only 0.1 K is often ignored or lands 0.1 K beside the value asked for. The integration takes care of that — it reads the value back and asks for the remaining difference again until the unit shows exactly what you set, which can take up to half a minute. A unit does not go below −5 K. If a unit keeps no value at all, the integration reports an error; Innoxel names a wrong push-button type in the Setup configuration as the cause.
+
+The value is written into the unit, exactly as the web app does it — it changes what the Innoxel system itself measures and regulates with, not only what Home Assistant shows. Units whose sensor is switched off in the configuration get no entity. Humidity sensors can be calibrated in the web app only.
+
+## Polling
+
+Two independent pollers talk to the master (`SCAN_INTERVAL` and `SLOW_SCAN_INTERVAL` in `const.py`):
+
+- **Fast, every second:** output, dim and Motor G2 blind module state — switches, lights, covers and output status binary sensors. Fast enough for responsive UI feedback on physical button presses elsewhere in the house.
+- **Slow, every 10 seconds:** weather station, time switches, room climate (one request per thermostat), the room sensors of the push-button units (one request for all) and the hardware diagnostics (`getDeviceStateList`). The slow poll runs on its own schedule; the one-second poll never waits for it.
+
+A failing diagnostics call never breaks the other updates: weather, time switch and room climate entities keep updating. The diagnostics entities themselves (voltages, CPU temperatures, uptime, serial errors, bus supply states) show the last successful reading for up to 60 seconds (six slow polls) and then become **unavailable** instead of presenting stale values; they come back with the next successful read.
+
+The state poll also watches the master's `bootId`, which changes whenever the master loads a new configuration (e.g. an upload from the INNOXEL Setup software). When that happens, the integration reloads itself once automatically, so renamed, added, or removed channels show up in Home Assistant without a manual reload. Registry entries of deleted channels remain and can be removed by hand. While the master is unreachable, no reload is triggered — entities just become unavailable until it returns.
 
 ## Installation
 
@@ -215,16 +230,21 @@ only the owner can start it.
   driver): https://www.innoxel.ch/wp-content/uploads/INNOXEL_System_14.101_1.11.0.zip
   (listed at https://www.innoxel.ch/software/)
 
-## Polling
+## Removal
 
-Two independent pollers talk to the master (`SCAN_INTERVAL` and `SLOW_SCAN_INTERVAL` in `const.py`):
+1. **Settings → Devices & services → Innoxel Master 3**, open the entry's menu (⋮) and choose **Delete**. The entities, their history and the devices go with the entry; the master itself is not changed, it simply stops being polled.
+2. Remove the integration itself in the **Marketplace** (or HACS), then restart Home Assistant. With a manual installation, delete `custom_components/innoxel` instead.
 
-- **Fast, every second:** output, dim and Motor G2 blind module state — switches, lights, covers and output status binary sensors. Fast enough for responsive UI feedback on physical button presses elsewhere in the house.
-- **Slow, every 10 seconds:** weather station, time switches, room climate (one request per thermostat), the room sensors of the push-button units (one request for all) and the hardware diagnostics (`getDeviceStateList`). The slow poll runs on its own schedule; the one-second poll never waits for it.
+## Troubleshooting
 
-A failing diagnostics call never breaks the other updates: weather, time switch and room climate entities keep updating. The diagnostics entities themselves (voltages, CPU temperatures, uptime, serial errors, bus supply states) show the last successful reading for up to 60 seconds (six slow polls) and then become **unavailable** instead of presenting stale values; they come back with the next successful read.
-
-The state poll also watches the master's `bootId`, which changes whenever the master loads a new configuration (e.g. an upload from the INNOXEL Setup software). When that happens, the integration reloads itself once automatically, so renamed, added, or removed channels show up in Home Assistant without a manual reload. Registry entries of deleted channels remain and can be removed by hand. While the master is unreachable, no reload is triggered — entities just become unavailable until it returns.
+- **The master is not found, or setup cannot connect.** The HTML port may have been moved away from 5001, or a firewall or VLAN sits between Home Assistant and the master; automatic discovery only works in the same network segment. See [FAQ: access to the Master 3](https://github.com/prusuino/ha_innoxel_master3#faq-access-to-the-master-3).
+- **A Re-authenticate prompt appears on the integration card.** The master rejected the stored credentials, for example after the password was changed on the master. Enter the current username and password in the prompt (see [Options](https://github.com/prusuino/ha_innoxel_master3#options)).
+- **All entities are unavailable.** The master does not answer. After about half a minute a notice under **Settings → Repairs** names the host (see [Repairs](https://github.com/prusuino/ha_innoxel_master3#repairs)); the entities come back on their own when the master answers again. If the master has a new IP address, enter it in the **Configure** dialog (see [Options](https://github.com/prusuino/ha_innoxel_master3#options)).
+- **Only the diagnostics entities are unavailable.** The diagnostics read keeps failing while everything else still updates; they come back with the next successful read (see [Polling](https://github.com/prusuino/ha_innoxel_master3#polling)).
+- **A blind only moves a short bit instead of travelling to the end position.** No matching virtual input channel was found for it, so the integration falls back to a short output pulse. Make the names of the output and input channels correspond (see [Cover behavior](https://github.com/prusuino/ha_innoxel_master3#cover-behavior)); the diagnostics file shows how each cover was matched.
+- **A cover always shows "unknown" and both buttons stay enabled.** That is intended: the master reports neither a position nor the relay state of a motor channel (see [Cover behavior](https://github.com/prusuino/ha_innoxel_master3#cover-behavior)).
+- **An entity I expect is missing.** Four of the master's diagnostics are created disabled (see [What it provides](https://github.com/prusuino/ha_innoxel_master3#what-it-provides)), the cooling numbers only exist when cooling is enabled (see [Options](https://github.com/prusuino/ha_innoxel_master3#options)), and a push-button unit whose sensor is switched off gets no calibration number (see [Calibrating the room sensors](https://github.com/prusuino/ha_innoxel_master3#calibrating-the-room-sensors)).
+- **Something else.** Attach the entry's [diagnostics](https://github.com/prusuino/ha_innoxel_master3#diagnostics) file to an [issue](https://github.com/prusuino/ha_innoxel_master3/issues).
 
 ## Repairs
 
@@ -233,11 +253,6 @@ When the master has not answered the one-second poll for about half a minute, a 
 ## Diagnostics
 
 **Download diagnostics** in the entry's menu (⋮) under **Settings → Devices & services → Innoxel Master 3** gives one file with the versions of the master, the modules and channels read from its configuration, how covers were matched to their virtual input channels, what the two polls last returned, and the entities with their current state. Host, user name, password, MAC address, UUID and the location stored in the master are redacted; the names of your modules and channels stay readable. Attach the file to a bug report.
-
-## Removal
-
-1. **Settings → Devices & services → Innoxel Master 3**, open the entry's menu (⋮) and choose **Delete**. The entities, their history and the devices go with the entry; the master itself is not changed, it simply stops being polled.
-2. Remove the integration itself in the **Marketplace** (or HACS), then restart Home Assistant. With a manual installation, delete `custom_components/innoxel` instead.
 
 ## Quality scale
 
