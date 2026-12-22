@@ -8,6 +8,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPException
 from xml.etree import ElementTree as ET
 
 SOAP_NS = "urn:innoxel-ch:service:noxnetRemote:1"
@@ -35,6 +36,38 @@ class InnoxelAuthError(Exception):
 
 class InnoxelClientClosed(RuntimeError):
     """A request was made after close(), i.e. while the config entry unloads."""
+
+
+class InnoxelCommandError(Exception):
+    """The master answered a command, but with an error instead of doing it."""
+
+
+def is_no_answer(exc: Exception) -> bool:
+    """Whether a request got no usable answer (timeout, connection lost).
+
+    An HTTP 500 is an answer: that is how the master refuses a module class or
+    a module it does not have.
+    """
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code != 500
+    return isinstance(exc, (OSError, HTTPException))
+
+
+def _check_command_answer(xml: str) -> None:
+    """Raise if the answer to a command reports an error.
+
+    The master puts errors such as 801 (module not found) or 807 (item is
+    unused) as a noxnetError into an otherwise normal answer with HTTP 200.
+    """
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError:
+        _LOGGER.debug("Answer to a command is not XML: %s", xml[:80])
+        return
+    for el in root.iter():
+        if el.tag.rpartition("}")[2] in ("noxnetError", "Fault"):
+            texts = [value for item in el.iter() for value in (*item.attrib.values(), (item.text or "").strip()) if value]
+            raise InnoxelCommandError("the master refused the command: " + (" ".join(texts) or "no reason given"))
 
 
 _HASHES = {"MD5": hashlib.md5, "SHA-256": hashlib.sha256}
@@ -156,10 +189,13 @@ def _sync_soap_call(url: str, auth: _DigestAuth, action: str, body: str) -> str:
                     continue
                 _LOGGER.error("SOAP %s rejected with HTTP 401: invalid username or password", action)
                 raise InnoxelAuthError(f"HTTP 401 on {action}") from exc
-            _LOGGER.error("SOAP %s HTTP error %s: %s", action, exc.code, exc.read(200))
+            # Whoever made the request reports the failure (the coordinators
+            # once, a command as an error of the action); logged as an error
+            # here, a master that is down would fill the log every second.
+            _LOGGER.debug("SOAP %s HTTP error %s: %s", action, exc.code, exc.read(200))
             raise
         except Exception as exc:
-            _LOGGER.error("SOAP %s error: %s", action, exc)
+            _LOGGER.debug("SOAP %s error: %s", action, exc)
             raise
     raise InnoxelAuthError(f"HTTP 401 on {action}")  # pragma: no cover
 
@@ -177,6 +213,8 @@ class InnoxelSoapClient:
             max_workers=_MAX_WORKERS, thread_name_prefix="innoxel_soap"
         )
         self._closed = False
+        # room climate modules whose last read failed, to log that only once
+        self._climate_failing: set[int] = set()
 
     async def _post(self, action: str, body: str) -> str:
         if self._closed:
@@ -184,6 +222,10 @@ class InnoxelSoapClient:
         loop = asyncio.get_running_loop()
         fn = functools.partial(_sync_soap_call, self._url, self._auth, action, body)
         return await loop.run_in_executor(self._executor, fn)
+
+    async def _set_state(self, body: str) -> None:
+        """Send a command and raise if the master refuses it."""
+        _check_command_answer(await self._post("setState", body))
 
     async def get_identity(self) -> str:
         body = (
@@ -245,7 +287,7 @@ class InnoxelSoapClient:
             f' command="autoPositionAndTilt" relativePosition="{pos}" relativeTilt="{tlt}"/>'
             "</u:module></u:moduleList>"
         )
-        await self._post("setState", body)
+        await self._set_state(body)
 
     async def halt_blind(self, module_index: int, channel_index: int) -> None:
         """Stop a moving Motor G2 blind channel."""
@@ -256,7 +298,7 @@ class InnoxelSoapClient:
             f' command="halt" relativePosition="-1" relativeTilt="-1"/>'
             "</u:module></u:moduleList>"
         )
-        await self._post("setState", body)
+        await self._set_state(body)
 
     async def get_weather_state(self) -> str:
         body = (
@@ -266,8 +308,13 @@ class InnoxelSoapClient:
         )
         return await self._post("getState", body)
 
-    async def get_room_climate_state(self, indices: list[int]) -> dict:
-        """Query each module individually — batch requests cause HTTP 500."""
+    async def get_room_climate_state(self, indices: list[int], discovery: bool = False) -> dict:
+        """Query each module individually — batch requests cause HTTP 500.
+
+        A module that cannot be read is left out. With `discovery` that only
+        goes for one the master does not have: no answer at all is raised, as
+        the module would otherwise be missing until the next reload.
+        """
         result: dict = {}
         ns = {"u": SOAP_NS}
         fields = (
@@ -318,6 +365,7 @@ class InnoxelSoapClient:
                 alarm = root.find(".//u:alarmState", ns)
                 data["alarm"] = (alarm.text or "").strip() if alarm is not None else ""
                 result[i] = data
+                self._climate_failing.discard(i)
             except InnoxelAuthError:
                 # Wrong credentials are not a per-module condition
                 raise
@@ -325,7 +373,12 @@ class InnoxelSoapClient:
                 # The entry is unloading: stop instead of skipping the rest
                 raise
             except Exception as exc:
-                _LOGGER.debug("Room climate module %d skipped: %s", i, exc)
+                if discovery and is_no_answer(exc):
+                    raise
+                level = logging.DEBUG if discovery or i in self._climate_failing else logging.WARNING
+                _LOGGER.log(level, "Room climate module %d skipped: %s", i, exc)
+                if not discovery:
+                    self._climate_failing.add(i)
         return result
 
     async def get_device_state(self) -> str:
@@ -366,7 +419,7 @@ class InnoxelSoapClient:
             "</u:module>"
             "</u:moduleList>"
         )
-        await self._post("setState", body)
+        await self._set_state(body)
 
     async def get_room_sensor_state(self, indices: list[int]) -> dict[int, dict]:
         """Temperature and calibration of the push-button units with a room sensor.
@@ -426,7 +479,7 @@ class InnoxelSoapClient:
             "</u:module>"
             "</u:moduleList>"
         )
-        await self._post("setState", body)
+        await self._set_state(body)
 
     async def set_time_switch_state(self, index: int, enabled: bool) -> None:
         state = "enabled" if enabled else "disabled"
@@ -437,7 +490,7 @@ class InnoxelSoapClient:
             "</u:module>"
             "</u:moduleList>"
         )
-        await self._post("setState", body)
+        await self._set_state(body)
 
     async def trigger_out_module(
         self, module_index: int, channel_index: int, event: str = "toggle"
@@ -448,7 +501,7 @@ class InnoxelSoapClient:
             f'<u:channel index="{channel_index}" perform="{event}"/>'
             "</u:module></u:moduleList>"
         )
-        await self._post("setState", body)
+        await self._set_state(body)
 
     async def trigger_in_module(
         self, module_index: int, channel_index: int, event: str = "autoImpulse"
@@ -459,7 +512,7 @@ class InnoxelSoapClient:
             f'<u:channel index="{channel_index}" perform="{event}"/>'
             "</u:module></u:moduleList>"
         )
-        await self._post("setState", body)
+        await self._set_state(body)
 
     async def set_dim_value(self, module_index: int, channel_index: int, value: int) -> None:
         body = (
@@ -468,7 +521,7 @@ class InnoxelSoapClient:
             f'<u:channel index="{channel_index}" dimValue="{value}" dimSpeed="0"/>'
             "</u:module></u:moduleList>"
         )
-        await self._post("setState", body)
+        await self._set_state(body)
 
     async def close(self) -> None:
         """Release the worker threads.

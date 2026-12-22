@@ -193,6 +193,9 @@
     },
     "command_failed": {
       "message": "The command for {entity} failed: {error}"
+    },
+    "output_state_unknown": {
+      "message": "The master did not report the state of {entity}, so nothing was switched."
     }
   }
 }

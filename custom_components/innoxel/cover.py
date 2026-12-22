@@ -126,23 +126,43 @@ class InnoxelCover(CoordinatorEntity, CoverEntity):
             and (time.monotonic() - self._last_move_ts) <= _MOVE_TIMEOUT
         )
 
+    async def _pulse_output(self, channel: int) -> None:
+        """Set and clear a motor output, like a key held for a moment.
+
+        In a task of its own: a script that is stopped in between must not
+        leave the output set, the blind would run on as with a held key.
+        """
+        await asyncio.shield(self.hass.async_create_task(self._set_and_clear(channel)))
+
+    async def _set_and_clear(self, channel: int) -> None:
+        try:
+            await self._client.trigger_out_module(self._mod_index, channel, "set")
+            await asyncio.sleep(0.15)
+        finally:
+            # Also after a failed "set": it may have arrived all the same.
+            await self._clear_output(channel)
+
+    async def _clear_output(self, channel: int) -> None:
+        """Release a motor output, with a second attempt if the first fails."""
+        try:
+            await self._client.trigger_out_module(self._mod_index, channel, "clear")
+        except Exception as exc:
+            _LOGGER.debug("Cover '%s': clear failed, trying again: %s", self.name, exc)
+            await self._client.trigger_out_module(self._mod_index, channel, "clear")
+
     async def _pulse_up(self) -> None:
         with command_errors(self):
             if self._in_up:
                 await self._client.trigger_in_module(*self._in_up)
             else:
-                await self._client.trigger_out_module(self._mod_index, self._ch_up, "set")
-                await asyncio.sleep(0.15)
-                await self._client.trigger_out_module(self._mod_index, self._ch_up, "clear")
+                await self._pulse_output(self._ch_up)
 
     async def _pulse_down(self) -> None:
         with command_errors(self):
             if self._in_down:
                 await self._client.trigger_in_module(*self._in_down)
             else:
-                await self._client.trigger_out_module(self._mod_index, self._ch_down, "set")
-                await asyncio.sleep(0.15)
-                await self._client.trigger_out_module(self._mod_index, self._ch_down, "clear")
+                await self._pulse_output(self._ch_down)
 
     async def async_open_cover(self, **kwargs) -> None:
         if self._within_move_timeout() and self._last_direction == "up":
@@ -182,13 +202,14 @@ class InnoxelCover(CoordinatorEntity, CoverEntity):
                 if self._in_up:
                     await self._client.trigger_in_module(*self._in_up)
                 else:
-                    await self._client.trigger_out_module(self._mod_index, self._ch_up)
+                    # never a toggle: that would switch the output on for good
+                    await self._clear_output(self._ch_up)
         elif direction == "down":
             with command_errors(self):
                 if self._in_down:
                     await self._client.trigger_in_module(*self._in_down)
                 else:
-                    await self._client.trigger_out_module(self._mod_index, self._ch_down)
+                    await self._clear_output(self._ch_down)
         else:
             _LOGGER.debug("Cover '%s': stop called with no active direction — nothing sent", self.name)
 

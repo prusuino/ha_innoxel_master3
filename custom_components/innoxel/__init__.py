@@ -21,7 +21,7 @@ from .const import (
     SOAP_NS,
 )
 from .issues import IssueReporter, async_clear_entry_issues
-from .soap_client import InnoxelAuthError, InnoxelClientClosed, InnoxelSoapClient
+from .soap_client import InnoxelAuthError, InnoxelClientClosed, InnoxelSoapClient, is_no_answer
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["binary_sensor", "climate", "cover", "light", "number", "sensor", "switch"]
@@ -350,6 +350,9 @@ class InnoxelCoordinator(DataUpdateCoordinator):
         # Pass 3: Motor G2 blind modules (masterBlindModule, firmware >= 1.5.1.0).
         # Separate request: older firmware faults on the unknown module class,
         # and installations without G2 hardware answer noxnetError 801.
+        # As in the passes below, only an answer of the master means "not
+        # there". A timeout fails the setup, which Home Assistant then
+        # retries; the entities would otherwise be missing until a reload.
         try:
             blind_root = ET.fromstring(await self.client.get_blind_identity())
             for mod in blind_root.findall(".//u:module", ns):
@@ -373,16 +376,20 @@ class InnoxelCoordinator(DataUpdateCoordinator):
         except InnoxelAuthError:
             raise
         except Exception as exc:
+            if is_no_answer(exc):
+                raise
             _LOGGER.debug("Blind module discovery skipped: %s", exc)
 
         # Pass 4: room climate modules via getState (getIdentity returns HTTP 500 on this firmware)
         try:
-            rc_data = await self.client.get_room_climate_state(list(range(9)))
+            rc_data = await self.client.get_room_climate_state(list(range(9)), discovery=True)
             for idx in rc_data:
                 self.room_climate_modules[idx] = f"Raumklima {idx + 1}"
         except InnoxelAuthError:
             raise
         except Exception as exc:
+            if is_no_answer(exc):
+                raise
             _LOGGER.warning("RoomClimate discovery failed: %s", exc)
 
         # Pass 5: room sensors of the push-button units. Only those the master
@@ -394,6 +401,8 @@ class InnoxelCoordinator(DataUpdateCoordinator):
             except InnoxelAuthError:
                 raise
             except Exception as exc:
+                if is_no_answer(exc):
+                    raise
                 _LOGGER.debug("Room sensor discovery skipped: %s", exc)
 
         _LOGGER.debug(

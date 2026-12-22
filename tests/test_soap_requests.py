@@ -6,6 +6,7 @@ they must not change.
 """
 from __future__ import annotations
 
+from http.client import IncompleteRead
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -14,12 +15,13 @@ from custom_components.innoxel import soap_client
 from custom_components.innoxel.soap_client import (
     InnoxelAuthError,
     InnoxelClientClosed,
+    InnoxelCommandError,
     InnoxelSoapClient,
     _DigestAuth,
     _sync_soap_call,
 )
 
-from .common import envelope
+from .common import envelope, http_error
 
 OUT = '<u:module class="masterOutModule" index="-1"><u:channel index="-1"/></u:module>'
 DIM = '<u:module class="masterDimModule" index="-1"><u:channel index="-1"/></u:module>'
@@ -164,6 +166,65 @@ async def test_room_climate_is_read_one_module_at_a_time(soap) -> None:
     assert body.count("<u:") == 10  # module list, module, thermostat and the seven temperatures
 
 
+async def test_room_climate_discovery_tells_a_missing_module_from_no_answer(soap) -> None:
+    here = _thermostat('<u:actualTemperatureMean value="19.0"/>')
+    with patch.object(soap_client.asyncio, "sleep", AsyncMock()):
+        soap.post.side_effect = [here, http_error(), here]
+        assert list(await soap.get_room_climate_state([0, 1, 2], discovery=True)) == [0, 2]
+        for error in (TimeoutError("timed out"), http_error(503), IncompleteRead(b"")):
+            soap.post.side_effect = [here, error, here]
+            with pytest.raises(type(error)):
+                await soap.get_room_climate_state([0, 1, 2], discovery=True)
+
+
+async def test_a_room_that_stops_answering_is_logged_once(soap, caplog: pytest.LogCaptureFixture) -> None:
+    here = _thermostat('<u:actualTemperatureMean value="19.0"/>')
+    soap.post.side_effect = [TimeoutError("timed out"), TimeoutError("timed out"), here, TimeoutError("timed out")]
+    with patch.object(soap_client.asyncio, "sleep", AsyncMock()):
+        for warnings in (1, 1, 1, 2):
+            await soap.get_room_climate_state([4])
+            assert len([record for record in caplog.records if record.levelname == "WARNING"]) == warnings
+
+
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [
+        (
+            envelope("setState", '<u:moduleList><u:module class="masterOutModule" index="99"><u:noxnetError><u:errorCode>801</u:errorCode>'
+                     "<u:errorDescription>Module not found</u:errorDescription></u:noxnetError></u:module></u:moduleList>"),
+            "801 Module not found",
+        ),
+        (envelope("setState", '<u:noxnetError code="807"/>'), "807"),
+        (envelope("setState", "<u:noxnetError/>"), "no reason given"),
+        (
+            '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><faultstring>denied</faultstring>'
+            "</s:Fault></s:Body></s:Envelope>",
+            "denied",
+        ),
+    ],
+)
+async def test_an_error_in_the_answer_to_a_command_is_raised(soap, answer: str, reason: str) -> None:
+    soap.post.return_value = answer
+    for command in (
+        soap.trigger_out_module(99, 0), soap.trigger_in_module(174, 0), soap.set_dim_value(1, 0, 50),
+        soap.set_blind_position(3, 0, position=0), soap.halt_blind(3, 0), soap.set_time_switch_state(0, True),
+        soap.set_room_climate_value(0, "setTemperatureHeating", 20), soap.set_room_sensor_calibration(54, -3.0),
+    ):
+        with pytest.raises(InnoxelCommandError, match=f"^the master refused the command: {reason}$"):
+            await command
+
+
+async def test_an_ordinary_answer_to_a_command_is_no_error(soap) -> None:
+    for answer in (
+        envelope("setState", '<u:moduleList><u:module class="masterInModule" index="54">'
+                 '<u:roomTemperatureCalibration unit="K" value="-3.1"/></u:module></u:moduleList>'),
+        "",
+        "no xml",
+    ):
+        soap.post.return_value = answer
+        await soap.trigger_out_module(10, 2)
+
+
 @pytest.mark.parametrize("error", [InnoxelAuthError("401"), InnoxelClientClosed("closed")])
 async def test_room_climate_stops_on_wrong_credentials_and_on_unload(soap, error: Exception) -> None:
     soap.post.side_effect = error
@@ -184,13 +245,14 @@ async def test_requests_run_on_the_worker_threads_until_the_client_is_closed() -
     send.assert_not_called()
 
 
-def test_a_request_that_cannot_be_sent_is_passed_on(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_request_that_cannot_be_sent_is_passed_on(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
     def refuse(req, timeout=None):
         raise OSError("no route to host")
 
     monkeypatch.setattr(soap_client._OPENER, "open", refuse)
     with pytest.raises(OSError, match="no route to host"):
         _sync_soap_call("http://master.invalid:5001/control", _DigestAuth("user", "secret"), "getState", "")
+    assert [record for record in caplog.records if record.levelname != "DEBUG"] == []
 
 
 def test_digest_session_algorithm_and_a_challenge_that_cannot_be_parsed() -> None:

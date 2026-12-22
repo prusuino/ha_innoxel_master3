@@ -4,6 +4,7 @@ fake only records the commands.
 """
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import patch
 
 import pytest
@@ -12,6 +13,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.innoxel import cover as cover_module
+from custom_components.innoxel import switch as switch_module
 from custom_components.innoxel.const import DOMAIN
 
 from .common import ENTRY_ID, FakeClient, call, faked_master, get_entity, make_entry, refresh, setup_master
@@ -27,8 +29,8 @@ async def test_switches_toggle_only_when_the_state_differs(hass: HomeAssistant, 
     on, off, virtual = f"switch.{P}o10_0_licht_kuche", f"switch.{P}o10_2_steckdose_buro", f"switch.{P}o21_0_szene_abend"
     assert hass.states.get(on).state == "on"
     assert hass.states.get(off).state == "off"
-    # the master reports no state for this module: off
-    assert hass.states.get(virtual).state == "off"
+    # the master reports no state for this module: not known, rather than off
+    assert hass.states.get(virtual).state == "unknown"
     # the channel without a name and the module that is neither switch nor status output have no entity
     registry = er.async_get(hass)
     unique_ids = {item.unique_id for item in er.async_entries_for_config_entry(registry, entry.entry_id)}
@@ -41,13 +43,122 @@ async def test_switches_toggle_only_when_the_state_differs(hass: HomeAssistant, 
 
     await call(hass, "switch", "turn_on", off)
     assert client.commands() == [("trigger_out_module", 10, 2, "toggle")]
-    client.outputs[("masterOutModule", 10)][2] = "on"
-    await refresh(hass, entry)
     assert hass.states.get(off).state == "on"
     await call(hass, "switch", "turn_off", off)
     assert client.commands()[1:] == [("trigger_out_module", 10, 2, "toggle")]
     # every command is followed by a state poll
     assert client.calls[-1][0] == "get_state"
+
+
+async def test_two_commands_at_once_toggle_once(hass: HomeAssistant, enable_custom_integrations) -> None:
+    """Two automations switch the same output on: the second toggle would switch it off again."""
+    entry, client = await setup_master(hass)
+    off = f"switch.{P}o10_2_steckdose_buro"
+    await asyncio.gather(*(call(hass, "switch", "turn_on", off) for _ in range(3)))
+    assert client.commands() == [("trigger_out_module", 10, 2, "toggle")]
+    assert hass.states.get(off).state == "on"
+
+
+async def test_a_switch_reads_the_state_before_it_toggles(hass: HomeAssistant, enable_custom_integrations) -> None:
+    """The wall button was pressed after the last poll: the output is on already."""
+    entry, client = await setup_master(hass)
+    off = f"switch.{P}o10_2_steckdose_buro"
+    client.outputs[("masterOutModule", 10)][2] = "on"
+    assert hass.states.get(off).state == "off"
+    await call(hass, "switch", "turn_on", off)
+    assert client.commands() == []
+    assert hass.states.get(off).state == "on"
+
+
+async def test_a_switch_waits_until_the_output_follows(hass: HomeAssistant, enable_custom_integrations) -> None:
+    """The next command must not see the state from before the toggle."""
+    entry, client = await setup_master(hass)
+    off = f"switch.{P}o10_2_steckdose_buro"
+    channels = client.outputs[("masterOutModule", 10)]
+    reads = 0
+    read = client.get_state
+
+    async def slow_output(event_module: int, channel: int, event: str = "toggle") -> None:
+        client.calls.append(("trigger_out_module", event_module, channel, event))
+
+    async def late_state(blind_modules=None) -> str:
+        nonlocal reads
+        if client.commands():
+            reads += 1
+            if reads == 3:
+                channels[2] = "on"
+        return await read(blind_modules)
+
+    with (
+        patch.object(client, "trigger_out_module", slow_output),
+        patch.object(client, "get_state", late_state),
+        patch.object(switch_module, "_SETTLE_STEP", 0),
+    ):
+        await asyncio.gather(call(hass, "switch", "turn_on", off), call(hass, "switch", "turn_on", off))
+    assert client.commands() == [("trigger_out_module", 10, 2, "toggle")]
+
+
+async def test_an_output_that_never_follows_does_not_block(hass: HomeAssistant, enable_custom_integrations) -> None:
+    """E.g. a virtual output that resets itself at once."""
+    entry, client = await setup_master(hass)
+    off = f"switch.{P}o10_2_steckdose_buro"
+
+    async def nothing_happens(*args) -> None:
+        client.calls.append(("trigger_out_module", *args, "toggle"))
+
+    client.calls.clear()
+    with patch.object(client, "trigger_out_module", nothing_happens), patch.object(switch_module, "_SETTLE_STEP", 0):
+        await call(hass, "switch", "turn_on", off)
+    assert client.commands() == [("trigger_out_module", 10, 2, "toggle")]
+    assert len(client.calls) == 1 + 1 + 1 + switch_module._SETTLE_TRIES
+
+
+async def test_a_switch_command_stopped_halfway_is_finished_first(hass: HomeAssistant, enable_custom_integrations) -> None:
+    """A script in restart mode is cancelled while its toggle is on the way, then switches on again."""
+    entry, client = await setup_master(hass)
+    off = f"switch.{P}o10_2_steckdose_buro"
+    entity = get_entity(hass, off)
+    toggle, sent, arrive = client.trigger_out_module, asyncio.Event(), asyncio.Event()
+
+    async def arrive_late(*args) -> None:
+        await arrive.wait()
+        await toggle(*args)
+
+    async def under_way(*args) -> None:
+        # as on the worker thread: the request goes out even if nobody waits for it any more
+        sent.set()
+        await asyncio.shield(hass.async_create_task(arrive_late(*args)))
+
+    with patch.object(client, "trigger_out_module", under_way):
+        first = asyncio.create_task(entity.async_turn_on())
+        await sent.wait()
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        second = asyncio.create_task(entity.async_turn_on())
+        for _ in range(5):
+            await asyncio.sleep(0)
+        arrive.set()
+        await second
+        await hass.async_block_till_done()
+    assert client.commands() == [("trigger_out_module", 10, 2, "toggle")]
+    assert client.outputs[("masterOutModule", 10)][2] == "on"
+
+
+async def test_nothing_is_switched_without_a_state(hass: HomeAssistant, enable_custom_integrations) -> None:
+    """The channel is missing from the answer, or the read before the toggle fails."""
+    entry, client = await setup_master(hass)
+    on = f"switch.{P}o10_0_licht_kuche"
+    for service in ("turn_on", "turn_off"):
+        with pytest.raises(HomeAssistantError) as caught:
+            await call(hass, "switch", service, f"switch.{P}o21_0_szene_abend")
+        assert caught.value.translation_key == "output_state_unknown"
+        assert caught.value.translation_placeholders == {"entity": "[o21-0] Szene Abend"}
+    client.fail["get_state"] = OSError("timed out")
+    with pytest.raises(HomeAssistantError) as caught:
+        await call(hass, "switch", "turn_off", on)
+    assert caught.value.translation_key == "output_state_unknown"
+    assert client.commands() == []
 
 
 async def test_time_switches_are_enabled_and_disabled(hass: HomeAssistant, enable_custom_integrations) -> None:
@@ -148,14 +259,47 @@ async def test_a_blind_without_virtual_inputs_is_pulsed_on_its_outputs(hass: Hom
     await call(hass, "cover", "open_cover", blind)
     assert client.commands() == [("trigger_out_module", 2, 2, "set"), ("trigger_out_module", 2, 2, "clear")]
     await call(hass, "cover", "stop_cover", blind)
-    assert client.commands()[2:] == [("trigger_out_module", 2, 2, "toggle")]
+    assert client.commands()[2:] == [("trigger_out_module", 2, 2, "clear")]
     client.calls.clear()
     await call(hass, "cover", "close_cover", blind)
     assert client.commands() == [("trigger_out_module", 2, 3, "set"), ("trigger_out_module", 2, 3, "clear")]
     await call(hass, "cover", "stop_cover", blind)
-    assert client.commands()[2:] == [("trigger_out_module", 2, 3, "toggle")]
+    assert client.commands()[2:] == [("trigger_out_module", 2, 3, "clear")]
     get_entity(hass, blind)._description = ""
     assert get_entity(hass, blind).extra_state_attributes == {}
+
+
+async def test_a_pulsed_output_is_always_released(hass: HomeAssistant, enable_custom_integrations) -> None:
+    """An output left set is a held key: the blind would run on."""
+    entry, client = await setup_master(hass)
+    blind = f"cover.{P}o02_k1_kuche"
+    entity = get_entity(hass, blind)
+
+    # the script is stopped while the output is set
+    pulse = asyncio.create_task(entity.async_open_cover())
+    while not client.commands():
+        await asyncio.sleep(0)
+    pulse.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await pulse
+    await hass.async_block_till_done()
+    assert client.commands() == [("trigger_out_module", 2, 2, "set"), ("trigger_out_module", 2, 2, "clear")]
+
+    # the first "clear" does not get through
+    client.calls.clear()
+    send, failed = client.trigger_out_module, []
+
+    async def one_clear_fails(module_index: int, channel: int, event: str) -> None:
+        await send(module_index, channel, event)
+        if event == "clear" and not failed:
+            failed.append(event)
+            raise TimeoutError("timed out")
+
+    with patch.object(client, "trigger_out_module", one_clear_fails):
+        await call(hass, "cover", "close_cover", blind)
+    assert client.commands() == [
+        ("trigger_out_module", 2, 3, "set"), ("trigger_out_module", 2, 3, "clear"), ("trigger_out_module", 2, 3, "clear"),
+    ]
 
 
 async def test_motor_g2_blinds_have_position_and_tilt(hass: HomeAssistant, enable_custom_integrations) -> None:

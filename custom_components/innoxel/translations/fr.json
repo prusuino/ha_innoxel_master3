@@ -193,6 +193,9 @@
     },
     "command_failed": {
       "message": "La commande pour {entity} a échoué : {error}"
+    },
+    "output_state_unknown": {
+      "message": "Le master n'a pas indiqué l'état de {entity}, rien n'a donc été commuté."
     }
   }
 }

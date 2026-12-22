@@ -1,9 +1,11 @@
 from __future__ import annotations
+import asyncio
 import logging
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -13,7 +15,13 @@ from .errors import command_errors
 _LOGGER = logging.getLogger(__name__)
 
 # No limit, as before: the SOAP client queues the requests on its own worker threads.
+# Commands for the same output wait for one another (see InnoxelSwitch._set).
 PARALLEL_UPDATES = 0
+
+# After a toggle the state is read until the output shows the change: at most
+# this many further reads, this many seconds apart.
+_SETTLE_TRIES = 10
+_SETTLE_STEP = 0.1
 
 
 async def async_setup_entry(
@@ -67,24 +75,56 @@ class InnoxelSwitch(CoordinatorEntity, SwitchEntity):
         self._channel = channel
         self._attr_name = f"[o{mod_index:02d}-{channel}] {ch_name}"
         self._attr_unique_id = f"innoxel_{entry_id}_switch_{mod_index}_{channel}"
+        self._command_lock = asyncio.Lock()
 
     @property
-    def is_on(self) -> bool:
+    def is_on(self) -> bool | None:
         state = self.coordinator.data or {}
         channels = state.get(("masterOutModule", self._mod_index), {}).get("channels", {})
-        return channels.get(self._channel) == "on"
+        value = channels.get(self._channel)
+        # A channel missing from the answer is unknown, not off: a toggle
+        # decided on "off" could switch a running load off.
+        return None if value is None else value == "on"
+
+    async def _set(self, on: bool) -> None:
+        """Bring the output into the wanted state.
+
+        The master only knows a toggle, so it is sent only if the output is in
+        the other state. That state is read fresh (somebody may have pressed
+        the wall button since the last poll), and under a lock: of two "on"
+        commands at the same time the second one waits, then sees the output
+        on and sends nothing.
+        """
+        async with self._command_lock:
+            await self.coordinator.async_refresh()
+            if not self.coordinator.last_update_success or self.is_on is None:
+                raise HomeAssistantError(
+                    f"The master did not report the state of {self.entity_id}, nothing was switched",
+                    translation_domain=DOMAIN,
+                    translation_key="output_state_unknown",
+                    translation_placeholders={"entity": self.name},
+                )
+            if self.is_on == on:
+                return
+            with command_errors(self):
+                await self._client.trigger_out_module(self._mod_index, self._channel)
+            await self.coordinator.async_refresh()
+            for _ in range(_SETTLE_TRIES):
+                if self.is_on == on or not self.coordinator.last_update_success:
+                    return
+                await asyncio.sleep(_SETTLE_STEP)
+                await self.coordinator.async_refresh()
+
+    async def _run(self, on: bool) -> None:
+        # In a task of its own: a script restarted in the middle of a command
+        # must not let the next one read the state before the toggle arrived.
+        await asyncio.shield(self.hass.async_create_task(self._set(on)))
 
     async def async_turn_on(self, **kwargs) -> None:
-        if not self.is_on:
-            with command_errors(self):
-                await self._client.trigger_out_module(self._mod_index, self._channel)
-        await self.coordinator.async_refresh()
+        await self._run(True)
 
     async def async_turn_off(self, **kwargs) -> None:
-        if self.is_on:
-            with command_errors(self):
-                await self._client.trigger_out_module(self._mod_index, self._channel)
-        await self.coordinator.async_refresh()
+        await self._run(False)
 
 
 class InnoxelTimeSwitchSwitch(CoordinatorEntity, SwitchEntity):

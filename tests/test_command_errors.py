@@ -13,7 +13,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from custom_components.innoxel.const import DOMAIN
 from custom_components.innoxel.errors import command_errors
-from custom_components.innoxel.soap_client import InnoxelClientClosed
+from custom_components.innoxel.soap_client import InnoxelClientClosed, InnoxelCommandError
 
 from .common import FakeClient, auth_error, call, get_entity, setup_master
 
@@ -83,14 +83,14 @@ async def test_cover_with_virtual_inputs(hass: HomeAssistant, enable_custom_inte
 async def test_cover_pulsed_on_its_outputs(hass: HomeAssistant, enable_custom_integrations) -> None:
     entry, client = await setup_master(hass)
     blind, name = f"cover.{P}o02_k1_kuche", "[o02-k1] Küche"
-    # the pulse ends with the request that failed, as before
+    # the output is released all the same (tried twice): the failed "set" may have arrived
     sent = await failing(hass, client, "trigger_out_module", "cover", "open_cover", blind, name)
-    assert sent == [("trigger_out_module", 2, 2, "set")]
+    assert sent == [("trigger_out_module", 2, 2, "set"), *[("trigger_out_module", 2, 2, "clear")] * 2]
     sent = await failing(hass, client, "trigger_out_module", "cover", "close_cover", blind, name)
-    assert sent == [("trigger_out_module", 2, 3, "set")]
+    assert sent == [("trigger_out_module", 2, 3, "set"), *[("trigger_out_module", 2, 3, "clear")] * 2]
     await call(hass, "cover", "open_cover", blind)
     sent = await failing(hass, client, "trigger_out_module", "cover", "stop_cover", blind, name)
-    assert sent == [("trigger_out_module", 2, 2, "toggle")]
+    assert sent == [("trigger_out_module", 2, 2, "clear")] * 2
 
 
 async def test_motor_g2_blind(hass: HomeAssistant, enable_custom_integrations) -> None:
@@ -135,9 +135,9 @@ async def test_number(hass: HomeAssistant, enable_custom_integrations) -> None:
         assert sent == [("set_room_sensor_calibration", 54, -2.5)]
 
 
-@pytest.mark.parametrize("error", [auth_error(), InnoxelClientClosed("Innoxel SOAP client is closed"), ValueError("Calibration out of range: 99")])
+@pytest.mark.parametrize("error", [auth_error(), InnoxelClientClosed("Innoxel SOAP client is closed"), InnoxelCommandError("the master refused the command: 801"), ValueError("Calibration out of range: 99")])
 async def test_what_else_the_client_raises(hass: HomeAssistant, enable_custom_integrations, error: Exception) -> None:
-    """Rejected credentials, a client closed by an unload, a value the client refuses to send."""
+    """Rejected credentials, a client closed by an unload, an error in the answer, a value the client refuses to send."""
     entry, client = await setup_master(hass)
     client.fail["set_dim_value"] = error
     with pytest.raises(HomeAssistantError) as caught:

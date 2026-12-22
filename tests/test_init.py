@@ -32,6 +32,7 @@ from .common import (
     auth_error,
     envelope,
     faked_master,
+    http_error,
     make_entry,
     master_device,
     module,
@@ -125,9 +126,9 @@ async def test_firmware_without_base_version_and_empty_answers(hass: HomeAssista
 async def test_optional_parts_of_the_configuration_may_fail(hass: HomeAssistant, enable_custom_integrations) -> None:
     """No Motor G2 modules, no room climate, no room sensors: the rest is set up."""
     client = FakeClient()
-    client.fail["get_blind_identity"] = OSError("fault")
-    client.fail["get_room_climate_state"] = OSError("HTTP 500")
-    client.fail["get_room_sensor_state"] = OSError("unknown element")
+    client.fail["get_blind_identity"] = http_error()
+    client.fail["get_room_climate_state"] = http_error()
+    client.fail["get_room_sensor_state"] = http_error()
     entry, _ = await setup_master(hass, client)
     # the slow poll needs neither room climate nor room sensors
     assert entry.state is ConfigEntryState.LOADED
@@ -184,7 +185,11 @@ async def test_rejected_credentials_during_setup_start_the_reauthentication(
     assert [flow["context"]["source"] for flow in flows] == [SOURCE_REAUTH]
 
 
-@pytest.mark.parametrize("method", ["get_identity", "get_state", "get_weather_state"])
+# also for the optional parts: without an answer their entities would be missing until a reload
+@pytest.mark.parametrize(
+    "method",
+    ["get_identity", "get_blind_identity", "get_room_climate_state", "get_room_sensor_state", "get_state", "get_weather_state"],
+)
 async def test_an_unreachable_master_during_setup_is_retried(hass: HomeAssistant, enable_custom_integrations, method: str) -> None:
     client = FakeClient()
     client.fail[method] = OSError("no route to host")

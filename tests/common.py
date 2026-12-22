@@ -7,7 +7,10 @@ name of the entry is from the reserved `.invalid` domain.
 """
 from __future__ import annotations
 
+import io
+import urllib.error
 from contextlib import contextmanager
+from email.message import Message
 from typing import Any
 from unittest.mock import patch
 
@@ -197,7 +200,7 @@ class FakeClient:
         self._check("get_time_switch_state")
         return self.time_switches
 
-    async def get_room_climate_state(self, indices: list[int]) -> dict:
+    async def get_room_climate_state(self, indices: list[int], discovery: bool = False) -> dict:
         self._check("get_room_climate_state")
         return {i: dict(self.room_climate[i]) for i in indices if i in self.room_climate}
 
@@ -222,6 +225,9 @@ class FakeClient:
 
     async def trigger_out_module(self, module_index: int, channel_index: int, event: str = "toggle") -> None:
         self._command("trigger_out_module", module_index, channel_index, event)
+        channels = self.outputs.get(("masterOutModule", module_index), {})
+        if event == "toggle" and channel_index in channels:
+            channels[channel_index] = "off" if channels[channel_index] == "on" else "on"
 
     async def trigger_in_module(self, module_index: int, channel_index: int, event: str = "autoImpulse") -> None:
         self._command("trigger_in_module", module_index, channel_index, event)
@@ -249,6 +255,11 @@ class FakeClient:
 
     async def close(self) -> None:
         self.closed = True
+
+
+def http_error(code: int = 500) -> urllib.error.HTTPError:
+    """How the master refuses a module class or a module it does not have (500)."""
+    return urllib.error.HTTPError(f"http://{HOST}/control", code, "Error", Message(), io.BytesIO(b"fault"))
 
 
 def auth_error() -> InnoxelAuthError:

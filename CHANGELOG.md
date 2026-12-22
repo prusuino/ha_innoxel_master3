@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.11.3 — 2026-12-22
+
+- **Fixed: two "turn on" commands at almost the same moment**, or a wall button pressed just before, no longer leave the output in the wrong state. The state is read right before switching, and commands for the same output wait for each other.
+- **Fixed: an output whose state the master does not report** shows "unknown" instead of "off", and is no longer switched blindly.
+- **Fixed: Stop on a blind without a matching virtual input switched the motor output on;** it now releases it. The output is also always released when a script is stopped halfway or a request fails.
+- **Fixed: room climate, sensor calibration and Motor G2 entities were missing when the master was slow to answer during startup;** the setup is retried.
+- A command the master refuses now shows an error instead of being reported as done.
+- The log no longer fills with an error every second while the master is unreachable; a room thermostat that stops answering is logged once.
+
 ## 1.11.2 — 2026-12-15
 
 - **README rewritten.** Short highlights at the top, the features as chapters of their own before the installation, then automations and troubleshooting. All links are full links, so they also work where the README is shown outside GitHub.

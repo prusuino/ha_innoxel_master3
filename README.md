@@ -43,7 +43,7 @@ Protocol details were informed by the community reference project [matthsc/innox
 |---|---|---|
 | `cover` | `masterOutModule` with `"Motor"` in the description | Full-travel movement via matching virtual `masterInModule` channel (`autoImpulse`) when found; otherwise falls back to a short output pulse. See [Cover behavior](https://github.com/prusuino/ha_innoxel_master3#cover-behavior) below. |
 | `cover` (Motor G2, **experimental**) | `masterBlindModule` | Blinds on INNOXEL Motor G2 modules with real position + slat-tilt feedback: set position, set tilt, stop. See [Motor G2 modules](https://github.com/prusuino/ha_innoxel_master3#motor-g2-modules-experimental) below. |
-| `switch` | `masterOutModule` with `"Switch"` or `"Virtuell"` in the description | Toggle-based |
+| `switch` | `masterOutModule` with `"Switch"` or `"Virtuell"` in the description | Toggle-based: the state is read right before, and the toggle is only sent when the output is in the other state |
 | `switch` (time switch) | `masterTimeSwitchModule` | Enable/disable a schedule |
 | `light` | `masterDimModule` | Brightness only |
 | `sensor` (weather) | `masterWeatherModule` | Temperature (actual + felt), wind speed, sun brightness (east/south/west), twilight lux |
@@ -88,7 +88,7 @@ Innoxel distinguishes two ways to drive a motorized cover:
 - **Short button press (`autoImpulse` on a virtual InModule channel)** → full travel to the end position
 - **Long press (`set`/`clear` on the OutModule channel)** → jog/wipe only while held
 
-This integration always aims for full-travel behavior. On startup, it fuzzy-matches each cover's OutModule channel name (e.g. `"Living Room Blind auf"`) against your InModule channel names to find the matching virtual input pair. If a confident match is found, `open_cover`/`close_cover` trigger `autoImpulse` on that virtual input. If no match is found, it falls back to a brief `set` + `clear` pulse on the OutModule channel (**not** `toggle` — a `toggle` on a motor channel leaves the relay permanently engaged, since motor channels always report `outState="off"` regardless of actual relay state).
+This integration always aims for full-travel behavior. On startup, it fuzzy-matches each cover's OutModule channel name (e.g. `"Living Room Blind auf"`) against your InModule channel names to find the matching virtual input pair. If a confident match is found, `open_cover`/`close_cover` trigger `autoImpulse` on that virtual input. If no match is found, it falls back to a brief `set` + `clear` pulse on the OutModule channel (**not** `toggle` — a `toggle` on a motor channel leaves the relay permanently engaged, since motor channels always report `outState="off"` regardless of actual relay state). *Stop* on such a cover sends a `clear` on the output.
 
 Pressing the same direction again while a cover is mid-travel sends a stop command (native Innoxel `autoImpulse` stop behavior). Cover state is always `unknown` — the SOAP API exposes neither a position nor real relay state for motor channels, and any assumed state would go stale as soon as the cover is moved by its wall switch, a scene or an automation. As a result, both the open and the close button stay enabled at all times.
 
@@ -102,7 +102,7 @@ INNOXEL Motor 4 x 230 VAC G2 / Motor 4 x 24 VDC G2 modules (with INNOXEL Master 
 - **Set position / set tilt** — the blind drives to the requested position (`autoPositionAndTilt` command)
 - **Stop** (`halt` command)
 
-Discovery is tolerant: installations without G2 hardware (or with older firmware) simply get no such entities, nothing else changes.
+Discovery is tolerant: installations without G2 hardware (or with older firmware) simply get no such entities, nothing else changes. If the master does not answer at all during the setup, Home Assistant retries the setup instead.
 
 **This feature is experimental.** It was implemented from the INNOXEL WebApp SOAP protocol without G2 hardware available for testing. In particular the position scale direction (raw `0` = fully open) is an assumption. If you own Motor G2 modules, feedback is very welcome — please [open an issue](https://github.com/prusuino/ha_innoxel_master3/issues) and mention whether position, tilt, and direction behave correctly.
 

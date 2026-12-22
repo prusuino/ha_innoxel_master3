@@ -4,7 +4,7 @@ The platforms put `with command_errors(self):` around the requests of a
 command. Nothing about the request changes: it is sent as before, and what
 the SOAP client raises (the master unreachable, a timeout, an HTTP error,
 rejected credentials, the client closed during an unload, a value it refuses
-to send) reaches the user as one HomeAssistantError with a translated
+to send, an error in the answer of the master) reaches the user as one HomeAssistantError with a translated
 message instead of the raw exception. Errors that are HomeAssistantError
 already pass through unchanged.
 """
@@ -19,11 +19,13 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import Entity
 
 from .const import DOMAIN
-from .soap_client import InnoxelAuthError, InnoxelClientClosed
+from .soap_client import InnoxelAuthError, InnoxelClientClosed, InnoxelCommandError
 
 # What a request of the SOAP client can raise. OSError covers urllib's
 # URLError and HTTPError, refused connections and timeouts.
-_COMMAND_ERRORS = (OSError, HTTPException, InnoxelAuthError, InnoxelClientClosed, ValueError, ParseError)
+_COMMAND_ERRORS = (
+    OSError, HTTPException, InnoxelAuthError, InnoxelClientClosed, InnoxelCommandError, ValueError, ParseError,
+)
 
 
 def _label(entity: Entity) -> str:

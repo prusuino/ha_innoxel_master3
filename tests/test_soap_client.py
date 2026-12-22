@@ -147,7 +147,7 @@ def test_a_401_without_digest_challenge_raises_at_once(monkeypatch: pytest.Monke
     assert len(master.authorizations) == 1
 
 
-def test_other_http_errors_are_passed_on(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_other_http_errors_are_passed_on(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
     error = urllib.error.HTTPError(URL, 500, "Server Error", Message(), io.BytesIO(b"fault"))
     _Master(monkeypatch, [error])
     auth = _DigestAuth("ha", "secret")
@@ -155,3 +155,5 @@ def test_other_http_errors_are_passed_on(monkeypatch: pytest.MonkeyPatch) -> Non
     with pytest.raises(urllib.error.HTTPError) as caught:
         _sync_soap_call(URL, auth, "getState", "")
     assert caught.value.code == 500
+    # polled every second: whoever made the request reports it, not each request
+    assert [record for record in caplog.records if record.levelname != "DEBUG"] == []
