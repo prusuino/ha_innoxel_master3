@@ -2,6 +2,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from typing import Any
 
 from homeassistant.components.cover import CoverDeviceClass, CoverEntity, CoverEntityFeature
 from homeassistant.config_entries import ConfigEntry
@@ -9,8 +10,10 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from . import InnoxelCoordinator
 from .const import DOMAIN
 from .errors import command_errors
+from .soap_client import InnoxelSoapClient
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -33,7 +36,7 @@ async def async_setup_entry(
     client = data["client"]
     in_map = coordinator.input_channel_map
 
-    entities = []
+    entities: list[CoverEntity] = []
     for (mod_class, mod_index), info in coordinator.module_info.items():
         if mod_class != "masterOutModule" or "Motor" not in info["description"]:
             continue
@@ -73,7 +76,7 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
-class InnoxelCover(CoordinatorEntity, CoverEntity):
+class InnoxelCover(CoordinatorEntity[InnoxelCoordinator], CoverEntity):
     _attr_device_class = CoverDeviceClass.SHUTTER
     _attr_supported_features = (
         CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.STOP
@@ -81,8 +84,19 @@ class InnoxelCover(CoordinatorEntity, CoverEntity):
     # the name is the channel name from the Innoxel configuration
     _attr_has_entity_name = True
 
-    def __init__(self, coordinator, client, entry_id,
-                 mod_index, pair, ch_up, ch_down, description, in_up, in_down):
+    def __init__(
+        self,
+        coordinator: InnoxelCoordinator,
+        client: InnoxelSoapClient,
+        entry_id: str,
+        mod_index: int,
+        pair: int,
+        ch_up: int,
+        ch_down: int,
+        description: str,
+        in_up: tuple[int, int] | None,
+        in_down: tuple[int, int] | None,
+    ) -> None:
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
         self._client = client
@@ -102,7 +116,7 @@ class InnoxelCover(CoordinatorEntity, CoverEntity):
         self._last_move_ts: float = 0.0
 
     @property
-    def extra_state_attributes(self) -> dict:
+    def extra_state_attributes(self) -> dict[str, Any]:
         return {"bezeichnung": self._description} if self._description else {}
 
     @property
@@ -164,7 +178,7 @@ class InnoxelCover(CoordinatorEntity, CoverEntity):
             else:
                 await self._pulse_output(self._ch_down)
 
-    async def async_open_cover(self, **kwargs) -> None:
+    async def async_open_cover(self, **kwargs: Any) -> None:
         if self._within_move_timeout() and self._last_direction == "up":
             # Second press in same direction while moving → stop
             await self._pulse_up()
@@ -176,7 +190,7 @@ class InnoxelCover(CoordinatorEntity, CoverEntity):
             self._last_move_ts = time.monotonic()
         self.async_write_ha_state()
 
-    async def async_close_cover(self, **kwargs) -> None:
+    async def async_close_cover(self, **kwargs: Any) -> None:
         if self._within_move_timeout() and self._last_direction == "down":
             # Second press in same direction while moving → stop
             await self._pulse_down()
@@ -188,7 +202,7 @@ class InnoxelCover(CoordinatorEntity, CoverEntity):
             self._last_move_ts = time.monotonic()
         self.async_write_ha_state()
 
-    async def async_stop_cover(self, **kwargs) -> None:
+    async def async_stop_cover(self, **kwargs: Any) -> None:
         # Determine which direction signal to send.
         # outState is always "off" for Innoxel motor modules — use _last_direction
         # as fallback, but only if the move was started recently (within _MOVE_TIMEOUT).
@@ -216,12 +230,13 @@ class InnoxelCover(CoordinatorEntity, CoverEntity):
         self._last_direction = None
         self._last_move_ts = 0.0
 
-    def _channels(self) -> dict:
+    def _channels(self) -> dict[int, Any]:
         state = self.coordinator.data or {}
-        return state.get(("masterOutModule", self._mod_index), {}).get("channels", {})
+        channels: dict[int, Any] = state.get(("masterOutModule", self._mod_index), {}).get("channels", {})
+        return channels
 
 
-class InnoxelBlindCover(CoordinatorEntity, CoverEntity):
+class InnoxelBlindCover(CoordinatorEntity[InnoxelCoordinator], CoverEntity):
     """Motor G2 blind channel (masterBlindModule) with real position feedback.
 
     Innoxel raw scale is 0-1000 for both position and tilt, -1 = position
@@ -245,7 +260,15 @@ class InnoxelBlindCover(CoordinatorEntity, CoverEntity):
     # the name is the channel name from the Innoxel configuration
     _attr_has_entity_name = True
 
-    def __init__(self, coordinator, client, entry_id, mod_index, channel, name):
+    def __init__(
+        self,
+        coordinator: InnoxelCoordinator,
+        client: InnoxelSoapClient,
+        entry_id: str,
+        mod_index: int,
+        channel: int,
+        name: str,
+    ) -> None:
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
         self._client = client
@@ -254,7 +277,7 @@ class InnoxelBlindCover(CoordinatorEntity, CoverEntity):
         self._attr_name = f"[b{mod_index:02d}-{channel}] {name}"
         self._attr_unique_id = f"innoxel_{entry_id}_blind_{mod_index}_{channel}"
 
-    def _raw(self) -> dict:
+    def _raw(self) -> dict[str, Any]:
         state = self.coordinator.data or {}
         channels = state.get(("masterBlindModule", self._mod_index), {}).get("channels", {})
         val = channels.get(self._channel)
@@ -282,47 +305,47 @@ class InnoxelBlindCover(CoordinatorEntity, CoverEntity):
         return pos == 0
 
     @property
-    def extra_state_attributes(self) -> dict:
+    def extra_state_attributes(self) -> dict[str, Any]:
         raw = self._raw()
         return {
             "raw_position": raw.get("position"),
             "raw_tilt": raw.get("tilt"),
         }
 
-    async def async_open_cover(self, **kwargs) -> None:
+    async def async_open_cover(self, **kwargs: Any) -> None:
         with command_errors(self):
             await self._client.set_blind_position(self._mod_index, self._channel, position=0)
 
-    async def async_close_cover(self, **kwargs) -> None:
+    async def async_close_cover(self, **kwargs: Any) -> None:
         with command_errors(self):
             await self._client.set_blind_position(self._mod_index, self._channel, position=1000)
 
-    async def async_set_cover_position(self, **kwargs) -> None:
+    async def async_set_cover_position(self, **kwargs: Any) -> None:
         ha_pos = kwargs["position"]
         with command_errors(self):
             await self._client.set_blind_position(
                 self._mod_index, self._channel, position=(100 - ha_pos) * 10
             )
 
-    async def async_open_cover_tilt(self, **kwargs) -> None:
+    async def async_open_cover_tilt(self, **kwargs: Any) -> None:
         with command_errors(self):
             await self._client.set_blind_position(self._mod_index, self._channel, tilt=0)
 
-    async def async_close_cover_tilt(self, **kwargs) -> None:
+    async def async_close_cover_tilt(self, **kwargs: Any) -> None:
         with command_errors(self):
             await self._client.set_blind_position(self._mod_index, self._channel, tilt=1000)
 
-    async def async_set_cover_tilt_position(self, **kwargs) -> None:
+    async def async_set_cover_tilt_position(self, **kwargs: Any) -> None:
         ha_tilt = kwargs["tilt_position"]
         with command_errors(self):
             await self._client.set_blind_position(
                 self._mod_index, self._channel, tilt=(100 - ha_tilt) * 10
             )
 
-    async def async_stop_cover(self, **kwargs) -> None:
+    async def async_stop_cover(self, **kwargs: Any) -> None:
         with command_errors(self):
             await self._client.halt_blind(self._mod_index, self._channel)
 
-    async def async_stop_cover_tilt(self, **kwargs) -> None:
+    async def async_stop_cover_tilt(self, **kwargs: Any) -> None:
         with command_errors(self):
             await self._client.halt_blind(self._mod_index, self._channel)

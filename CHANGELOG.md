@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Quality scale: Platinum.** The whole code is typed and checked by mypy in strict mode on every push (the last open rule, `strict-typing`). Nothing changes in what the integration does: control logic, entities, ids and settings are as before.
+
 ## 1.11.3 — 2026-12-22
 
 - **Fixed: two "turn on" commands at almost the same moment**, or a wall button pressed just before, no longer leave the output in the wrong state. The state is read right before switching, and commands for the same output wait for each other.

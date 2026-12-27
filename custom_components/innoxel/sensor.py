@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory, UnitOfElectricPotential, UnitOfSpeed, UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from . import InnoxelSlowCoordinator
 from .const import DOMAIN
 
 # Read-only platform: the coordinators poll, the entities only read their data.
@@ -54,7 +58,7 @@ async def async_setup_entry(
     data = entry.runtime_data
     coordinator = data["coordinator"]  # identity: which room climate modules exist
     slow = data["slow_coordinator"]  # data source of every sensor in this platform
-    entities: list = [
+    entities: list[SensorEntity] = [
         InnoxelWeatherSensor(slow, entry.entry_id, *row)
         for row in _WEATHER_SENSORS
     ]
@@ -69,12 +73,19 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
-class InnoxelWeatherSensor(CoordinatorEntity, SensorEntity):
+class InnoxelWeatherSensor(CoordinatorEntity[InnoxelSlowCoordinator], SensorEntity):
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_has_entity_name = True
 
-    def __init__(self, coordinator, entry_id, data_key, unique_suffix,
-                 device_class, unit):
+    def __init__(
+        self,
+        coordinator: InnoxelSlowCoordinator,
+        entry_id: str,
+        data_key: str,
+        unique_suffix: str,
+        device_class: SensorDeviceClass | None,
+        unit: str | None,
+    ) -> None:
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
         self._data_key = data_key
@@ -84,17 +95,26 @@ class InnoxelWeatherSensor(CoordinatorEntity, SensorEntity):
         self._attr_native_unit_of_measurement = unit
 
     @property
-    def native_value(self):
+    def native_value(self) -> StateType:
         weather = (self.coordinator.data or {}).get("weather", {})
-        return weather.get(self._data_key)
+        value: StateType = weather.get(self._data_key)
+        return value
 
 
-class InnoxelDeviceSensor(CoordinatorEntity, SensorEntity):
+class InnoxelDeviceSensor(CoordinatorEntity[InnoxelSlowCoordinator], SensorEntity):
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_has_entity_name = True
 
-    def __init__(self, coordinator, entry_id, data_key, device_class, unit, precision):
+    def __init__(
+        self,
+        coordinator: InnoxelSlowCoordinator,
+        entry_id: str,
+        data_key: str,
+        device_class: SensorDeviceClass | None,
+        unit: str | None,
+        precision: int | None,
+    ) -> None:
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
         self._data_key = data_key
@@ -111,37 +131,39 @@ class InnoxelDeviceSensor(CoordinatorEntity, SensorEntity):
         return super().available and self.coordinator.device_status_available
 
     @property
-    def native_value(self):
+    def native_value(self) -> StateType:
         status = (self.coordinator.data or {}).get("devicestatus", {})
-        return status.get(self._data_key)
+        value: StateType = status.get(self._data_key)
+        return value
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any] | None:
         if self._data_key != "serial_errors":
             return None
         status = (self.coordinator.data or {}).get("devicestatus", {})
-        return status.get("serial_errors_detail")
+        detail: dict[str, Any] | None = status.get("serial_errors_detail")
+        return detail
 
 
-class InnoxelDeviceIdentitySensor(CoordinatorEntity, SensorEntity):
+class InnoxelDeviceIdentitySensor(CoordinatorEntity[InnoxelSlowCoordinator], SensorEntity):
     """Static identity data from getDeviceIdentityList (state = location name)."""
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_has_entity_name = True
     _attr_translation_key = "diag_device_identity"
 
-    def __init__(self, coordinator, entry_id):
+    def __init__(self, coordinator: InnoxelSlowCoordinator, entry_id: str) -> None:
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
         self._attr_unique_id = f"innoxel_{entry_id}_diag_device_identity"
 
     @property
-    def native_value(self):
+    def native_value(self) -> StateType:
         d = self.coordinator.device_data
         return d.get("location") or d.get("model")
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any] | None:
         d = self.coordinator.device_data
         return {
             "modell": d.get("model"),
@@ -155,13 +177,20 @@ class InnoxelDeviceIdentitySensor(CoordinatorEntity, SensorEntity):
         }
 
 
-class InnoxelRoomClimateSensor(CoordinatorEntity, SensorEntity):
+class InnoxelRoomClimateSensor(CoordinatorEntity[InnoxelSlowCoordinator], SensorEntity):
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_device_class = SensorDeviceClass.TEMPERATURE
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
     _attr_has_entity_name = True
 
-    def __init__(self, coordinator, entry_id, idx, room_name, data_key):
+    def __init__(
+        self,
+        coordinator: InnoxelSlowCoordinator,
+        entry_id: str,
+        idx: int,
+        room_name: str,
+        data_key: str,
+    ) -> None:
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
         self._idx = idx
@@ -172,6 +201,7 @@ class InnoxelRoomClimateSensor(CoordinatorEntity, SensorEntity):
         self._attr_unique_id = f"innoxel_{entry_id}_rc_{idx}_{data_key}"
 
     @property
-    def native_value(self):
+    def native_value(self) -> StateType:
         rc = (self.coordinator.data or {}).get("roomclimate", {})
-        return rc.get(self._idx, {}).get(self._data_key)
+        value: StateType = rc.get(self._idx, {}).get(self._data_key)
+        return value

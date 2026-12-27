@@ -130,7 +130,7 @@ def _auth_failed(exc: Exception) -> ConfigEntryAuthFailed:
     )
 
 
-class InnoxelCoordinator(DataUpdateCoordinator):
+class InnoxelCoordinator(DataUpdateCoordinator[dict[Any, Any]]):
     """Fast poll: output, dim and Motor G2 blind module state, every second.
 
     Also owns the identity data (module lists, device info) loaded once at
@@ -149,10 +149,10 @@ class InnoxelCoordinator(DataUpdateCoordinator):
         self.entry_id = entry.entry_id
         self.issues = IssueReporter(hass, entry.entry_id, after=UNREACHABLE_ISSUE_AFTER)
         self._host = entry.data[CONF_HOST]
-        self.device_data: dict = {}
-        self.module_info: dict = {}
-        self.input_channel_map: dict = {}
-        self.blind_modules: dict[int, dict] = {}
+        self.device_data: dict[Any, Any] = {}
+        self.module_info: dict[Any, Any] = {}
+        self.input_channel_map: dict[Any, Any] = {}
+        self.blind_modules: dict[int, dict[str, Any]] = {}
         # bootId of the master; changes when a new configuration is loaded
         self._boot_id: str | None = None
         self._reload_scheduled = False
@@ -161,7 +161,7 @@ class InnoxelCoordinator(DataUpdateCoordinator):
         # push-button units with a room temperature sensor: index -> name
         self.room_sensor_modules: dict[int, str] = {}
 
-    async def _async_update_data(self) -> dict:
+    async def _async_update_data(self) -> dict[Any, Any]:
         try:
             if not self.module_info:
                 await self._load_identity()
@@ -233,7 +233,7 @@ class InnoxelCoordinator(DataUpdateCoordinator):
 
     async def _load_device_data(self) -> None:
         ns = {"u": SOAP_NS}
-        data: dict = {}
+        data: dict[Any, Any] = {}
         try:
             root = ET.fromstring(await self.client.get_device_version_list())
             resp = root.find(".//u:getDeviceVersionListResponse", ns)
@@ -281,17 +281,17 @@ class InnoxelCoordinator(DataUpdateCoordinator):
         ns = {"u": SOAP_NS}
 
         # Pass 1: collect all module info and raw InModule auf/ab channels
-        raw_in: dict = {}
+        raw_in: dict[Any, Any] = {}
         sensor_units: dict[int, str] = {}
         for mod in root.findall(".//u:module", ns):
             mod_class = mod.get("class")
-            mod_idx = int(mod.get("index"))
+            mod_idx = int(cast(str, mod.get("index")))
             key = (mod_class, mod_idx)
             channels = {}
             for ch in mod.findall("u:channel", ns):
                 ch_name = ch.get("name")
                 if ch_name:
-                    ch_idx = int(ch.get("index"))
+                    ch_idx = int(cast(str, ch.get("index")))
                     channels[ch_idx] = ch_name
                     if mod_class == "masterInModule":
                         ch_lower = ch_name.lower()
@@ -319,7 +319,7 @@ class InnoxelCoordinator(DataUpdateCoordinator):
                     sensor_units[mod_idx] = first or mod.get("name") or f"Taster {mod_idx}"
 
         # Pass 2: fuzzy-match each OutModule cover to best InModule channel pair
-        in_map: dict = {}
+        in_map: dict[Any, Any] = {}
         for (mod_class, mod_idx), info in self.module_info.items():
             if mod_class != "masterOutModule" or "Motor" not in info["description"]:
                 continue
@@ -364,7 +364,7 @@ class InnoxelCoordinator(DataUpdateCoordinator):
                 if mod_idx < 0:
                     continue
                 channels = {
-                    int(ch.get("index")): ch.get("name")
+                    int(cast(str, ch.get("index"))): cast(str, ch.get("name"))
                     for ch in mod.findall("u:channel", ns)
                     if ch.get("name")
                 }
@@ -412,26 +412,26 @@ class InnoxelCoordinator(DataUpdateCoordinator):
         )
 
     @staticmethod
-    def _parse_state(xml: str) -> dict:
+    def _parse_state(xml: str) -> dict[Any, Any]:
         root = ET.fromstring(xml)
         ns = {"u": SOAP_NS}
-        state: dict = {}
+        state: dict[Any, Any] = {}
         boot_el = root.find(".//u:bootId", ns)
         if boot_el is not None and boot_el.text:
             state["boot_id"] = boot_el.text.strip()
         for mod in root.findall(".//u:module", ns):
-            key = (mod.get("class"), int(mod.get("index")))
-            channels: dict = {}
+            key = (mod.get("class"), int(cast(str, mod.get("index"))))
+            channels: dict[Any, Any] = {}
             for ch in mod.findall("u:channel", ns):
                 out = ch.get("outState")
                 if out is not None:
-                    channels[int(ch.get("index"))] = out
+                    channels[int(cast(str, ch.get("index")))] = out
                     continue
                 pos = ch.get("relativePosition")
                 if pos is not None:
                     # Motor G2 blind channels: raw scale 0-1000, -1 = unknown
                     try:
-                        channels[int(ch.get("index"))] = {
+                        channels[int(cast(str, ch.get("index")))] = {
                             "position": int(pos),
                             "tilt": int(ch.get("relativeTilt", -1)),
                         }
@@ -441,7 +441,7 @@ class InnoxelCoordinator(DataUpdateCoordinator):
         return state
 
 
-class InnoxelSlowCoordinator(DataUpdateCoordinator):
+class InnoxelSlowCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Slow poll: weather station, time switches, room climate, diagnostics.
 
     Runs on its own interval (SLOW_SCAN_INTERVAL) so that the room climate
@@ -466,7 +466,7 @@ class InnoxelSlowCoordinator(DataUpdateCoordinator):
         )
         self.client = client
         self._fast = fast
-        self._cached_devicestatus: dict = {}
+        self._cached_devicestatus: dict[Any, Any] = {}
         # time.monotonic() of the last successful getDeviceStateList read;
         # None until the first one succeeds
         self.device_status_updated: float | None = None
@@ -477,7 +477,7 @@ class InnoxelSlowCoordinator(DataUpdateCoordinator):
         return self._fast.device_info
 
     @property
-    def device_data(self) -> dict:
+    def device_data(self) -> dict[Any, Any]:
         return self._fast.device_data
 
     @property
@@ -492,18 +492,18 @@ class InnoxelSlowCoordinator(DataUpdateCoordinator):
             return False
         return time.monotonic() - self.device_status_updated < DEVICE_STATUS_STALE_AFTER
 
-    async def _async_update_data(self) -> dict:
+    async def _async_update_data(self) -> dict[Any, Any]:
         try:
             weather = self._parse_weather_state(await self.client.get_weather_state())
             timeswitch = self._parse_time_switch_state(
                 await self.client.get_time_switch_state()
             )
-            roomclimate: dict = {}
+            roomclimate: dict[Any, Any] = {}
             if self._fast.room_climate_modules:
                 roomclimate = await self.client.get_room_climate_state(
                     list(self._fast.room_climate_modules)
                 )
-            roomsensors: dict = {}
+            roomsensors: dict[Any, Any] = {}
             if self._fast.room_sensor_modules:
                 roomsensors = await self.client.get_room_sensor_state(
                     list(self._fast.room_sensor_modules)
@@ -555,10 +555,10 @@ class InnoxelSlowCoordinator(DataUpdateCoordinator):
         }
 
     @staticmethod
-    def _parse_weather_state(xml: str) -> dict:
+    def _parse_weather_state(xml: str) -> dict[Any, Any]:
         root = ET.fromstring(xml)
         ns = {"u": SOAP_NS}
-        weather: dict = {}
+        weather: dict[Any, Any] = {}
         mod = root.find(".//u:module[@class='masterWeatherModule']", ns)
         if mod is None:
             return weather
@@ -574,7 +574,7 @@ class InnoxelSlowCoordinator(DataUpdateCoordinator):
             el = mod.find(f"u:{elem_name}", ns)
             if el is not None:
                 try:
-                    weather[key] = float(el.get("value"))
+                    weather[key] = float(cast(str, el.get("value")))
                 except (TypeError, ValueError):
                     pass
 
@@ -582,7 +582,7 @@ class InnoxelSlowCoordinator(DataUpdateCoordinator):
         el = mod.find("u:sunTwilight", ns)
         if el is not None:
             try:
-                weather["twilight_lux"] = float(el.get("value"))
+                weather["twilight_lux"] = float(cast(str, el.get("value")))
             except (TypeError, ValueError):
                 pass
             weather["civil_twilight"] = el.get("isCivilTwilight", "").lower() in ("yes", "true")
@@ -634,13 +634,13 @@ class InnoxelSlowCoordinator(DataUpdateCoordinator):
         return weather
 
     @staticmethod
-    def _parse_device_status(xml: str) -> dict:
+    def _parse_device_status(xml: str) -> dict[Any, Any]:
         root = ET.fromstring(xml)
         ns = {"u": SOAP_NS}
         resp = root.find(".//u:getDeviceStateResponse", ns)
         if resp is None:
             return {}
-        status: dict = {}
+        status: dict[Any, Any] = {}
 
         for key, elem_name in (
             ("voltage_main",      "baseVoltageMain"),
@@ -698,10 +698,10 @@ class InnoxelSlowCoordinator(DataUpdateCoordinator):
         return status
 
     @staticmethod
-    def _parse_time_switch_state(xml: str) -> dict:
+    def _parse_time_switch_state(xml: str) -> dict[Any, Any]:
         root = ET.fromstring(xml)
         ns = {"u": SOAP_NS}
-        ts: dict = {}
+        ts: dict[Any, Any] = {}
         for mod in root.findall(".//u:module", ns):
             if mod.get("class") != "masterTimeSwitchModule":
                 continue

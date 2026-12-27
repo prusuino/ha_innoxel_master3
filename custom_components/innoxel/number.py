@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberMode
 from homeassistant.config_entries import ConfigEntry
@@ -10,8 +11,9 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from . import InnoxelSlowCoordinator
 from .errors import command_errors
-from .soap_client import ROOM_SENSOR_CALIBRATION_MAX, ROOM_SENSOR_CALIBRATION_MIN
+from .soap_client import ROOM_SENSOR_CALIBRATION_MAX, ROOM_SENSOR_CALIBRATION_MIN, InnoxelSoapClient
 from .const import (
     CONF_ENABLE_COOLING,
     DOMAIN,
@@ -49,7 +51,7 @@ async def async_setup_entry(
     cooling = entry.options.get(
         CONF_ENABLE_COOLING, entry.data.get(CONF_ENABLE_COOLING, False)
     )
-    entities = [
+    entities: list[NumberEntity] = [
         InnoxelRoomClimateSetpoint(slow, client, entry.entry_id, idx, name, spec)
         for idx, name in sorted(coordinator.room_climate_modules.items())
         for spec in _SETPOINTS
@@ -62,7 +64,7 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
-class InnoxelRoomClimateSetpoint(CoordinatorEntity, NumberEntity):
+class InnoxelRoomClimateSetpoint(CoordinatorEntity[InnoxelSlowCoordinator], NumberEntity):
     """One writable thermostat temperature (night/absence setback, cooling setpoints)."""
 
     _attr_device_class = NumberDeviceClass.TEMPERATURE
@@ -74,7 +76,15 @@ class InnoxelRoomClimateSetpoint(CoordinatorEntity, NumberEntity):
     _attr_entity_category = EntityCategory.CONFIG
     _attr_has_entity_name = True
 
-    def __init__(self, coordinator, client, entry_id, idx, room_name, spec):
+    def __init__(
+        self,
+        coordinator: InnoxelSlowCoordinator,
+        client: InnoxelSoapClient,
+        entry_id: str,
+        idx: int,
+        room_name: str,
+        spec: tuple[str, str, bool],
+    ) -> None:
         super().__init__(coordinator)
         data_key, soap_field, _ = spec
         self._attr_device_info = coordinator.device_info
@@ -89,7 +99,8 @@ class InnoxelRoomClimateSetpoint(CoordinatorEntity, NumberEntity):
     @property
     def native_value(self) -> float | None:
         rc = (self.coordinator.data or {}).get("roomclimate", {})
-        return rc.get(self._idx, {}).get(self._data_key)
+        value: float | None = rc.get(self._idx, {}).get(self._data_key)
+        return value
 
     async def async_set_native_value(self, value: float) -> None:
         with command_errors(self):
@@ -103,7 +114,7 @@ CALIBRATION_SETTLE_SECONDS = 4
 CALIBRATION_ATTEMPTS = 6
 
 
-class InnoxelRoomSensorCalibration(CoordinatorEntity, NumberEntity):
+class InnoxelRoomSensorCalibration(CoordinatorEntity[InnoxelSlowCoordinator], NumberEntity):
     """Calibration of the room temperature sensor in a push-button unit.
 
     The value is added to what the sensor measures: -3.0 makes the unit show
@@ -120,7 +131,14 @@ class InnoxelRoomSensorCalibration(CoordinatorEntity, NumberEntity):
     _attr_has_entity_name = True
     _attr_translation_key = "room_sensor_calibration"
 
-    def __init__(self, coordinator, client, entry_id, idx, room_name):
+    def __init__(
+        self,
+        coordinator: InnoxelSlowCoordinator,
+        client: InnoxelSoapClient,
+        entry_id: str,
+        idx: int,
+        room_name: str,
+    ) -> None:
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
         self._idx = idx
@@ -129,8 +147,9 @@ class InnoxelRoomSensorCalibration(CoordinatorEntity, NumberEntity):
         self._attr_translation_placeholders = {"unit": room_name}
         self._attr_unique_id = f"innoxel_{entry_id}_in_{idx}_room_temperature_calibration"
 
-    def _sensor(self) -> dict:
-        return (self.coordinator.data or {}).get("roomsensors", {}).get(self._idx, {})
+    def _sensor(self) -> dict[str, Any]:
+        sensor: dict[str, Any] = (self.coordinator.data or {}).get("roomsensors", {}).get(self._idx, {})
+        return sensor
 
     @property
     def available(self) -> bool:
@@ -141,7 +160,7 @@ class InnoxelRoomSensorCalibration(CoordinatorEntity, NumberEntity):
         return self._sensor().get("calibration")
 
     @property
-    def extra_state_attributes(self) -> dict:
+    def extra_state_attributes(self) -> dict[str, Any]:
         """What the sensor shows with this calibration, and which unit it is."""
         return {"temperature": self._sensor().get("temperature"), "module": self._idx}
 

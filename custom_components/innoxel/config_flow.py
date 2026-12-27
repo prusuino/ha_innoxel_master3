@@ -2,7 +2,11 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlparse
 
-import voluptuous as vol
+try:  # Home Assistant 2026.10 and newer validate with probatio
+    import probatio as vol
+except ImportError:  # pragma: no cover - older Home Assistant
+    import voluptuous as vol  # type: ignore[no-redef]
+
 from homeassistant import config_entries
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
 from homeassistant.core import callback
@@ -44,14 +48,14 @@ class InnoxelConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     @staticmethod
     @callback
-    def async_get_options_flow(config_entry) -> "InnoxelOptionsFlow":
+    def async_get_options_flow(config_entry: config_entries.ConfigEntry) -> "InnoxelOptionsFlow":
         return InnoxelOptionsFlow()
 
     def __init__(self) -> None:
         self._discovered_host: str | None = None
         self._discovered_port: int = DEFAULT_PORT
 
-    async def async_step_ssdp(self, discovery_info: SsdpServiceInfo):
+    async def async_step_ssdp(self, discovery_info: SsdpServiceInfo) -> config_entries.ConfigFlowResult:
         host = urlparse(discovery_info.ssdp_location or "").hostname
         if not host:
             return self.async_abort(reason="cannot_connect")
@@ -73,8 +77,8 @@ class InnoxelConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self.context["title_placeholders"] = {"host": host}
         return await self.async_step_user()
 
-    async def async_step_user(self, user_input=None):
-        errors = {}
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> config_entries.ConfigFlowResult:
+        errors: dict[str, str] = {}
         if user_input is not None:
             error = await _async_validate(
                 user_input[CONF_HOST],
@@ -106,12 +110,12 @@ class InnoxelConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    async def async_step_reauth(self, entry_data: Mapping[str, Any]):
+    async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> config_entries.ConfigFlowResult:
         """The master rejected the stored credentials (e.g. after a password change)."""
         return await self.async_step_reauth_confirm()
 
-    async def async_step_reauth_confirm(self, user_input=None):
-        errors = {}
+    async def async_step_reauth_confirm(self, user_input: dict[str, Any] | None = None) -> config_entries.ConfigFlowResult:
+        errors: dict[str, str] = {}
         entry = self._get_reauth_entry()
         if user_input is not None:
             error = await _async_validate(
@@ -149,8 +153,8 @@ class InnoxelConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 class InnoxelOptionsFlow(config_entries.OptionsFlow):
     """View/change connection settings and toggle cooling controls without re-adding."""
 
-    async def async_step_init(self, user_input=None):
-        errors = {}
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> config_entries.ConfigFlowResult:
+        errors: dict[str, str] = {}
         entry = self.config_entry
 
         if user_input is not None:

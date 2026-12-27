@@ -9,6 +9,7 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPException
+from typing import Any, cast
 from xml.etree import ElementTree as ET
 
 SOAP_NS = "urn:innoxel-ch:service:noxnetRemote:1"
@@ -178,7 +179,7 @@ def _sync_soap_call(url: str, auth: _DigestAuth, action: str, body: str) -> str:
             req.add_header("Authorization", authorization)
         try:
             with _OPENER.open(req, timeout=_REQUEST_TIMEOUT) as r:
-                result = r.read().decode("utf-8", errors="replace")
+                result: str = r.read().decode("utf-8", errors="replace")
                 _LOGGER.debug("SOAP %s -> HTTP %s, body=%s", action, r.status, result[:80])
                 return result
         except urllib.error.HTTPError as exc:
@@ -308,14 +309,14 @@ class InnoxelSoapClient:
         )
         return await self._post("getState", body)
 
-    async def get_room_climate_state(self, indices: list[int], discovery: bool = False) -> dict:
+    async def get_room_climate_state(self, indices: list[int], discovery: bool = False) -> dict[int, dict[str, Any]]:
         """Query each module individually — batch requests cause HTTP 500.
 
         A module that cannot be read is left out. With `discovery` that only
         goes for one the master does not have: no answer at all is raised, as
         the module would otherwise be missing until the next reload.
         """
-        result: dict = {}
+        result: dict[int, dict[str, Any]] = {}
         ns = {"u": SOAP_NS}
         fields = (
             ("actual_temp", "actualTemperatureMean"),
@@ -343,12 +344,12 @@ class InnoxelSoapClient:
                 thermo = root.find(".//u:thermostat", ns)
                 if thermo is None:
                     continue
-                data: dict = {}
+                data: dict[str, Any] = {}
                 for key, elem in fields:
                     el = thermo.find(f"u:{elem}", ns)
                     if el is not None:
                         try:
-                            data[key] = float(el.get("value"))
+                            data[key] = float(cast(str, el.get("value")))
                         except (TypeError, ValueError):
                             pass
                 # ``valveState`` is absent on firmwares that do not report
@@ -421,7 +422,7 @@ class InnoxelSoapClient:
         )
         await self._set_state(body)
 
-    async def get_room_sensor_state(self, indices: list[int]) -> dict[int, dict]:
+    async def get_room_sensor_state(self, indices: list[int]) -> dict[int, dict[str, Any]]:
         """Temperature and calibration of the push-button units with a room sensor.
 
         The sensor sits in the unit itself (masterInModule); the room climate
@@ -442,24 +443,24 @@ class InnoxelSoapClient:
         )
         root = ET.fromstring(await self._post("getState", body))
         ns = {"u": SOAP_NS}
-        result: dict[int, dict] = {}
+        result: dict[int, dict[str, Any]] = {}
         for mod in root.findall(".//u:module", ns):
             if mod.get("class") != "masterInModule":
                 continue
-            data: dict = {}
+            data: dict[str, Any] = {}
             for key, elem in (
                 ("temperature", "roomTemperature"),
                 ("calibration", "roomTemperatureCalibration"),
             ):
                 el = mod.find(f"u:{elem}", ns)
                 try:
-                    data[key] = float(el.get("value")) if el is not None else None
+                    data[key] = float(cast(str, el.get("value"))) if el is not None else None
                 except (TypeError, ValueError):
                     data[key] = None
             if data["temperature"] is None or data["calibration"] is None:
                 continue
             try:
-                result[int(mod.get("index"))] = data
+                result[int(cast(str, mod.get("index")))] = data
             except (TypeError, ValueError):
                 continue
         return result

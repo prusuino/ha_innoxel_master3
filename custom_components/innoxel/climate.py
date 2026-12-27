@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.components.climate import (
     ClimateEntity,
     ClimateEntityFeature,
@@ -12,8 +14,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from . import InnoxelSlowCoordinator
 from .const import DOMAIN
 from .errors import command_errors
+from .soap_client import InnoxelSoapClient
 
 # Home Assistant 2026.11 moved the climate temperatures to ``native_*``
 # properties (the core converts them into the user's unit system) and
@@ -41,7 +45,7 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
-class InnoxelRoomClimate(CoordinatorEntity, ClimateEntity):
+class InnoxelRoomClimate(CoordinatorEntity[InnoxelSlowCoordinator], ClimateEntity):
     _attr_hvac_modes = [HVACMode.HEAT]
     _attr_hvac_mode = HVACMode.HEAT
     _attr_supported_features = ClimateEntityFeature.TARGET_TEMPERATURE
@@ -55,7 +59,14 @@ class InnoxelRoomClimate(CoordinatorEntity, ClimateEntity):
     _attr_has_entity_name = True
     _attr_translation_key = "room_climate"
 
-    def __init__(self, coordinator, client, entry_id, idx, room_name):
+    def __init__(
+        self,
+        coordinator: InnoxelSlowCoordinator,
+        client: InnoxelSoapClient,
+        entry_id: str,
+        idx: int,
+        room_name: str,
+    ) -> None:
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
         self._idx = idx
@@ -63,8 +74,9 @@ class InnoxelRoomClimate(CoordinatorEntity, ClimateEntity):
         self._attr_translation_placeholders = {"number": str(idx + 1)}
         self._attr_unique_id = f"innoxel_{entry_id}_rc_{idx}_climate"
 
-    def _rc(self) -> dict:
-        return (self.coordinator.data or {}).get("roomclimate", {}).get(self._idx, {})
+    def _rc(self) -> dict[str, Any]:
+        climate: dict[str, Any] = (self.coordinator.data or {}).get("roomclimate", {}).get(self._idx, {})
+        return climate
 
     def _current_temperature(self) -> float | None:
         return self._rc().get("actual_temp")
@@ -103,7 +115,7 @@ class InnoxelRoomClimate(CoordinatorEntity, ClimateEntity):
             return HVACAction.COOLING
         return HVACAction.HEATING
 
-    async def async_set_temperature(self, **kwargs) -> None:
+    async def async_set_temperature(self, **kwargs: Any) -> None:
         temp = kwargs.get("temperature")
         if temp is None:
             return

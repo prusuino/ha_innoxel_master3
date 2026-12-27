@@ -1,5 +1,6 @@
 from __future__ import annotations
 import logging
+from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.config_entries import ConfigEntry
@@ -8,6 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from . import InnoxelCoordinator, InnoxelSlowCoordinator
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -25,7 +27,7 @@ async def async_setup_entry(
     coordinator = data["coordinator"]  # fast: output module state
     slow = data["slow_coordinator"]  # weather, room climate, diagnostics
 
-    entities = []
+    entities: list[BinarySensorEntity] = []
     for (mod_class, mod_index), info in coordinator.module_info.items():
         if mod_class != "masterOutModule":
             continue
@@ -60,14 +62,14 @@ async def async_setup_entry(
         entities.append(InnoxelRoomClimateAlarm(slow, entry.entry_id, idx, name))
 
     # Weather binary sensors
-    weather_entities = [
+    weather_entities: list[BinarySensorEntity] = [
         # names and icons: entity.binary_sensor.weather_<key> in the translations and in icons.json
         InnoxelWeatherBinarySensor(slow, entry.entry_id, "rain",           BinarySensorDeviceClass.MOISTURE),
         InnoxelWeatherBinarySensor(slow, entry.entry_id, "civil_twilight", None),
         InnoxelWeatherBinarySensor(slow, entry.entry_id, "sensor_error",   BinarySensorDeviceClass.PROBLEM),
     ]
     # Bus supply state diagnostics (on = problem, i.e. anything but "OK")
-    supply_entities = [
+    supply_entities: list[BinarySensorEntity] = [
         # names and icons: entity.binary_sensor.<key> in the translations and in icons.json
         InnoxelSupplyBinarySensor(slow, entry.entry_id, key)
         for key in (
@@ -82,11 +84,11 @@ async def async_setup_entry(
     async_add_entities(entities + weather_entities + supply_entities)
 
 
-class InnoxelBinarySensor(CoordinatorEntity, BinarySensorEntity):
+class InnoxelBinarySensor(CoordinatorEntity[InnoxelCoordinator], BinarySensorEntity):
     # the name is the channel name from the Innoxel configuration
     _attr_has_entity_name = True
 
-    def __init__(self, coordinator, entry_id, mod_index, channel, name):
+    def __init__(self, coordinator: InnoxelCoordinator, entry_id: str, mod_index: int, channel: int, name: str) -> None:
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
         self._mod_index = mod_index
@@ -101,14 +103,14 @@ class InnoxelBinarySensor(CoordinatorEntity, BinarySensorEntity):
         val = channels.get(self._channel)
         if val is None:
             return None
-        return val == "on"
+        return bool(val == "on")
 
 
-class InnoxelRoomClimateValve(CoordinatorEntity, BinarySensorEntity):
+class InnoxelRoomClimateValve(CoordinatorEntity[InnoxelSlowCoordinator], BinarySensorEntity):
     _attr_has_entity_name = True
     _attr_translation_key = "room_climate_valve"
 
-    def __init__(self, coordinator, entry_id, idx, room_name):
+    def __init__(self, coordinator: InnoxelSlowCoordinator, entry_id: str, idx: int, room_name: str) -> None:
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
         self._idx = idx
@@ -119,10 +121,11 @@ class InnoxelRoomClimateValve(CoordinatorEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool | None:
         rc = (self.coordinator.data or {}).get("roomclimate", {})
-        return rc.get(self._idx, {}).get("valve_open")
+        valve_open: bool | None = rc.get(self._idx, {}).get("valve_open")
+        return valve_open
 
 
-class InnoxelRoomClimateAlarm(CoordinatorEntity, BinarySensorEntity):
+class InnoxelRoomClimateAlarm(CoordinatorEntity[InnoxelSlowCoordinator], BinarySensorEntity):
     """Thermostat alarm state ("nothing" = OK, anything else = problem)."""
 
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
@@ -130,7 +133,7 @@ class InnoxelRoomClimateAlarm(CoordinatorEntity, BinarySensorEntity):
     _attr_has_entity_name = True
     _attr_translation_key = "room_climate_alarm"
 
-    def __init__(self, coordinator, entry_id, idx, room_name):
+    def __init__(self, coordinator: InnoxelSlowCoordinator, entry_id: str, idx: int, room_name: str) -> None:
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
         self._idx = idx
@@ -139,7 +142,8 @@ class InnoxelRoomClimateAlarm(CoordinatorEntity, BinarySensorEntity):
 
     def _alarm(self) -> str | None:
         rc = (self.coordinator.data or {}).get("roomclimate", {})
-        return rc.get(self._idx, {}).get("alarm")
+        alarm: str | None = rc.get(self._idx, {}).get("alarm")
+        return alarm
 
     @property
     def is_on(self) -> bool | None:
@@ -149,16 +153,16 @@ class InnoxelRoomClimateAlarm(CoordinatorEntity, BinarySensorEntity):
         return alarm not in ("", "nothing")
 
     @property
-    def extra_state_attributes(self) -> dict:
+    def extra_state_attributes(self) -> dict[str, Any]:
         return {"alarm_state": self._alarm()}
 
 
-class InnoxelSupplyBinarySensor(CoordinatorEntity, BinarySensorEntity):
+class InnoxelSupplyBinarySensor(CoordinatorEntity[InnoxelSlowCoordinator], BinarySensorEntity):
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_has_entity_name = True
 
-    def __init__(self, coordinator, entry_id, data_key):
+    def __init__(self, coordinator: InnoxelSlowCoordinator, entry_id: str, data_key: str) -> None:
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
         self._data_key = data_key
@@ -176,18 +180,24 @@ class InnoxelSupplyBinarySensor(CoordinatorEntity, BinarySensorEntity):
         raw = status.get(self._data_key)
         if raw is None:
             return None
-        return raw != "OK"
+        return bool(raw != "OK")
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any] | None:
         status = (self.coordinator.data or {}).get("devicestatus", {})
         return {"raw_state": status.get(self._data_key)}
 
 
-class InnoxelWeatherBinarySensor(CoordinatorEntity, BinarySensorEntity):
+class InnoxelWeatherBinarySensor(CoordinatorEntity[InnoxelSlowCoordinator], BinarySensorEntity):
     _attr_has_entity_name = True
 
-    def __init__(self, coordinator, entry_id, key, device_class):
+    def __init__(
+        self,
+        coordinator: InnoxelSlowCoordinator,
+        entry_id: str,
+        key: str,
+        device_class: BinarySensorDeviceClass | None,
+    ) -> None:
         super().__init__(coordinator)
         self._attr_device_info = coordinator.device_info
         self._key = key
@@ -198,10 +208,11 @@ class InnoxelWeatherBinarySensor(CoordinatorEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool | None:
         weather = (self.coordinator.data or {}).get("weather", {})
-        return weather.get(self._key)
+        value: bool | None = weather.get(self._key)
+        return value
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any] | None:
         weather = (self.coordinator.data or {}).get("weather", {})
         if self._key == "rain":
             # Raw precipitation value from the station — the wet-side value

@@ -35,7 +35,8 @@ def _label(entity: Entity) -> str:
     if hass is not None and entity_id:
         state = hass.states.get(entity_id)
         if state is not None:
-            return state.name
+            name: str = state.name
+            return name
     return entity_id or entity.unique_id or ""
 
 

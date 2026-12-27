@@ -96,9 +96,11 @@ rules:
 
   # Platinum
   async-dependency:
-    status: done
-    comment: The blocking SOAP calls run in the executor.
+    status: exempt
+    comment: No dependency; the client uses the standard library, its blocking SOAP calls run in worker threads of its own.
   inject-websession:
     status: exempt
     comment: The master speaks SOAP with digest authentication over the standard library, not aiohttp.
-  strict-typing: todo
+  strict-typing:
+    status: done
+    comment: mypy in strict mode over the whole integration on every push (the Types workflow).
