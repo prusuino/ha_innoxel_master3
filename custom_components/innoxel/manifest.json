@@ -11,5 +11,5 @@
   "quality_scale": "platinum",
   "requirements": [],
   "ssdp": [{ "deviceType": "urn:schemas-upnp-org:device:InnoxelMaster:1" }],
-  "version": "1.11.4"
+  "version": "1.11.5"
 }

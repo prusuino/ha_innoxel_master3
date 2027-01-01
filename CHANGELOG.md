@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.11.5 — 2027-01-01
+
+- **Fixed: a blind could be paired with the keys of a neighbour.** A blind without keys of its own name took the keys of a blind with a similar name ("Blind office 1" and "Blind office 2") and would have moved that one. Keys with exactly the name of the blind now win, names with different numbers never belong together, and one pair of keys goes to one blind only. Without safe keys the blind is driven on its outputs as before. Blinds whose keys carry their name are paired as they were.
+- **Fixed: after a restart of the master the password could be asked for again.** Requests that were under way when the master renewed its login challenge could be taken for a wrong password; the integration then stopped until the password was entered again. The challenge is now renewed by one request at a time, and only a fresh one that is refused counts as a wrong password.
+
 ## 1.11.4 — 2026-12-27
 
 - **Quality scale: Platinum.** The whole code is typed and checked by mypy in strict mode on every push (the last open rule, `strict-typing`). Nothing changes in what the integration does: control logic, entities, ids and settings are as before.

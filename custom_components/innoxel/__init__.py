@@ -61,6 +61,73 @@ def _fuzzy_match(out_base: str, in_base: str) -> float:
     return matched / len(out_tokens)
 
 
+# A name has to match better than this to count as the same blind.
+_MATCH_THRESHOLD = 0.65
+
+
+def _numbers_conflict(out_tokens: list[str], in_tokens: list[str]) -> bool:
+    """Both names carry numbers, and not the same ones ("Office 1" / "Office 2")."""
+    out_numbers = {token for token in out_tokens if token.isdigit()}
+    in_numbers = {token for token in in_tokens if token.isdigit()}
+    return bool(out_numbers) and bool(in_numbers) and out_numbers != in_numbers
+
+
+def _pair_covers(covers: list[tuple[Any, str]], in_bases: list[str]) -> dict[Any, tuple[str, float]]:
+    """Pick the virtual input pair of every cover: cover key -> (input name, score).
+
+    `covers` are (key, name) in the order of the configuration, `in_bases` the
+    names of the input pairs. A pair that is wrong moves another blind, a
+    missing one only costs the full travel (the cover is then pulsed on its
+    outputs), so in doubt a cover gets none:
+
+    - input keys with the name of the cover win over every similar name;
+    - every input pair goes to one cover only: of two covers with the same
+      name the first has it, of two with similar names the closer one;
+    - names with different numbers are never the same blind;
+    - a cover whose own or best pair went to another cover gets no other.
+    """
+    in_tokens = {base: _normalize_tokens(base) for base in in_bases}
+    result: dict[Any, tuple[str, float]] = {}
+    taken: set[str] = set()
+
+    # Pass 1: the same name, first letter for letter, then after normalising.
+    open_covers: list[tuple[Any, str]] = []
+    for key, name in covers:
+        tokens = _normalize_tokens(name)
+        same = [name] if name in in_tokens else []
+        same += [base for base, other in in_tokens.items() if tokens and other == tokens and base != name]
+        if not same:
+            open_covers.append((key, name))
+            continue
+        free = [base for base in same if base not in taken]
+        if free:
+            taken.add(free[0])
+            result[key] = (free[0], 1.0)
+
+    # Pass 2: similar names, among the input pairs that are still free.
+    claims: dict[str, tuple[float, float, Any]] = {}
+    for key, name in open_covers:
+        tokens = _normalize_tokens(name)
+        best_base, best = None, (_MATCH_THRESHOLD, 0.0)
+        for base, other in in_tokens.items():
+            if base in taken or _numbers_conflict(tokens, other):
+                continue
+            score = _fuzzy_match(name, base)
+            if score <= _MATCH_THRESHOLD:
+                continue
+            # Equal scores: the input name with fewer words of its own is closer.
+            rank = (score, _fuzzy_match(base, name))
+            if rank > best:
+                best, best_base = rank, base
+        # Two covers want the same pair: the one whose name is closer both ways.
+        closeness = best[0] + best[1]
+        if best_base is not None and (best_base not in claims or closeness > claims[best_base][0]):
+            claims[best_base] = (closeness, best[0], key)
+    for base, (_closeness, score, key) in claims.items():
+        result[key] = (base, score)
+    return result
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: InnoxelConfigEntry) -> bool:
     client = InnoxelSoapClient(
         entry.data[CONF_HOST],
@@ -151,7 +218,10 @@ class InnoxelCoordinator(DataUpdateCoordinator[dict[Any, Any]]):
         self._host = entry.data[CONF_HOST]
         self.device_data: dict[Any, Any] = {}
         self.module_info: dict[Any, Any] = {}
+        # cover name -> its virtual input channels (shown in the diagnostics)
         self.input_channel_map: dict[Any, Any] = {}
+        # (output module, pair) -> {"up" / "down": (input module, channel)}
+        self.cover_input_channels: dict[tuple[int, int], dict[str, tuple[int, int]]] = {}
         self.blind_modules: dict[int, dict[str, Any]] = {}
         # bootId of the master; changes when a new configuration is loaded
         self._boot_id: str | None = None
@@ -318,8 +388,8 @@ class InnoxelCoordinator(DataUpdateCoordinator[dict[Any, Any]]):
                     first = channels[min(channels)] if channels else ""
                     sensor_units[mod_idx] = first or mod.get("name") or f"Taster {mod_idx}"
 
-        # Pass 2: fuzzy-match each OutModule cover to best InModule channel pair
-        in_map: dict[Any, Any] = {}
+        # Pass 2: pair each OutModule cover with the InModule channels of its name
+        covers: list[tuple[tuple[int, int], str]] = []
         for (mod_class, mod_idx), info in self.module_info.items():
             if mod_class != "masterOutModule" or "Motor" not in info["description"]:
                 continue
@@ -331,20 +401,24 @@ class InnoxelCoordinator(DataUpdateCoordinator[dict[Any, Any]]):
                 cover_base = up_name.lower()
                 if cover_base.endswith(" auf"):
                     cover_base = cover_base[: -4]
-                best_base, best_score = None, 0.65
-                for in_base in raw_in:
-                    score = _fuzzy_match(cover_base, in_base)
-                    if score > best_score:
-                        best_score, best_base = score, in_base
-                if best_base:
-                    in_map[cover_base] = raw_in[best_base]
-                    _LOGGER.debug(
-                        "Cover '%s' → InModule '%s' (%.2f)",
-                        cover_base, best_base, best_score,
-                    )
-                else:
-                    _LOGGER.debug("Cover '%s': no InModule match", cover_base)
+                covers.append(((mod_idx, pair), cover_base))
+        pairs = _pair_covers(covers, list(raw_in))
+        in_map: dict[Any, Any] = {}
+        cover_inputs: dict[tuple[int, int], dict[str, tuple[int, int]]] = {}
+        for cover_key, cover_base in covers:
+            if cover_key not in pairs:
+                _LOGGER.debug("Cover '%s': no InModule match", cover_base)
+                continue
+            best_base, best_score = pairs[cover_key]
+            cover_inputs[cover_key] = raw_in[best_base]
+            # by name for the diagnostics; of two covers with one name the paired one
+            in_map.setdefault(cover_base, raw_in[best_base])
+            _LOGGER.debug(
+                "Cover '%s' → InModule '%s' (%.2f)",
+                cover_base, best_base, best_score,
+            )
 
+        self.cover_input_channels = cover_inputs
         self.input_channel_map = in_map
 
         # Pass 3: Motor G2 blind modules (masterBlindModule, firmware >= 1.5.1.0).

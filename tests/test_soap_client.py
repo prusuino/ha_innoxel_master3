@@ -7,7 +7,10 @@ after the master has dropped the nonce need a second round trip.
 from __future__ import annotations
 
 import io
+import threading
+import time
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor
 from email.message import Message
 
 import pytest
@@ -133,11 +136,14 @@ def test_a_dropped_nonce_is_renewed_with_one_extra_request(monkeypatch: pytest.M
     assert "nc=00000001" in master.authorizations[1]
 
 
-def test_wrong_credentials_raise_after_two_requests(monkeypatch: pytest.MonkeyPatch) -> None:
-    master = _Master(monkeypatch, [_unauthorized(), _unauthorized()])
+def test_wrong_credentials_raise_after_a_few_requests(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A challenge received and used at once may have been replaced through a
+    request of another worker thread, once per other thread. Rejected more
+    often than that, the credentials are wrong."""
+    master = _Master(monkeypatch, [_unauthorized() for _ in range(5)])
     with pytest.raises(InnoxelAuthError):
         _sync_soap_call(URL, _DigestAuth("ha", "wrong"), "getState", "")
-    assert len(master.authorizations) == 2
+    assert len(master.authorizations) == 1 + soap_client._MAX_WORKERS
 
 
 def test_a_401_without_digest_challenge_raises_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -157,3 +163,95 @@ def test_other_http_errors_are_passed_on(monkeypatch: pytest.MonkeyPatch, caplog
     assert caught.value.code == 500
     # polled every second: whoever made the request reports it, not each request
     assert [record for record in caplog.records if record.levelname != "DEBUG"] == []
+
+
+def test_a_challenge_renewed_by_another_thread_is_not_overwritten(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two requests in flight when the master drops its nonce: both get a 401.
+
+    The other thread has already taken its challenge when this one gets its
+    (older) 401. The request is repeated with the kept challenge; it is not
+    a rejection of the credentials.
+    """
+    auth = _DigestAuth("ha", "secret")
+    assert auth.update(CHALLENGE)
+    newer = 'Digest realm="noxnet", nonce="newer", qop="auth"'
+    older = 'Digest realm="noxnet", nonce="older", qop="auth"'
+    sent: list[str] = []
+
+    def open_(req, timeout=None):
+        authorization = req.get_header("Authorization")
+        sent.append(authorization)
+        if 'nonce="abc123"' in authorization:
+            auth.update(newer)  # the other thread, while this request was on its way
+            raise _unauthorized(older)
+        if 'nonce="newer"' in authorization:
+            return _Answer("<ok/>")
+        raise _unauthorized('Digest realm="noxnet", nonce="again", qop="auth"')
+
+    monkeypatch.setattr(soap_client._OPENER, "open", open_)
+    assert _sync_soap_call(URL, auth, "getState", "") == "<ok/>"
+    assert len(sent) == 2
+
+
+def test_a_fresh_challenge_spoiled_by_another_request_is_renewed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A master that keeps one nonce only: the 401 to another request in
+    flight makes the challenge just received worthless."""
+    auth = _DigestAuth("ha", "secret")
+    assert auth.update(CHALLENGE)
+    master = _Master(
+        monkeypatch,
+        [
+            _unauthorized('Digest realm="noxnet", nonce="n1", qop="auth"'),
+            _unauthorized('Digest realm="noxnet", nonce="n2", qop="auth"'),
+            _Answer("<ok/>"),
+        ],
+    )
+    assert _sync_soap_call(URL, auth, "setState", "") == "<ok/>"
+    assert ['nonce="abc123"' in a for a in master.authorizations] == [True, False, False]
+    assert 'nonce="n1"' in master.authorizations[1] and 'nonce="n2"' in master.authorizations[2]
+
+
+class _SingleNonceMaster:
+    """A master that accepts its latest nonce only and drops it now and then."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, drop_every: int) -> None:
+        self._lock = threading.Lock()
+        self._issued = 0
+        self._valid: str | None = None
+        self._served = 0
+        self._drop_every = drop_every
+        self.executed = 0
+        monkeypatch.setattr(soap_client._OPENER, "open", self._open)
+
+    def _open(self, req, timeout=None):
+        authorization = req.get_header("Authorization") or ""
+        with self._lock:
+            if self._valid is not None and f'nonce="{self._valid}"' in authorization:
+                self._served += 1
+                self.executed += 1
+                if self._served % self._drop_every == 0:
+                    self._valid = None  # as after a restart
+                return _Answer("<ok/>")
+            self._issued += 1
+            self._valid = f"nonce{self._issued}"
+            challenge = f'Digest realm="noxnet", nonce="{self._valid}", qop="auth"'
+        time.sleep(0.0005)  # lets the threads overlap
+        raise _unauthorized(challenge)
+
+
+def test_three_threads_never_report_wrong_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The three worker threads of a client share one challenge. Whatever the
+    order of their requests, a dropped nonce is no rejected password, and no
+    request is carried out twice."""
+    master = _SingleNonceMaster(monkeypatch, drop_every=5)
+    auth = _DigestAuth("ha", "secret")
+    calls = 200
+
+    def worker() -> None:
+        for _ in range(calls):
+            assert _sync_soap_call(URL, auth, "setState", "") == "<ok/>"
+
+    with ThreadPoolExecutor(max_workers=soap_client._MAX_WORKERS) as pool:
+        for future in [pool.submit(worker) for _ in range(soap_client._MAX_WORKERS)]:
+            future.result()
+    assert master.executed == calls * soap_client._MAX_WORKERS

@@ -34,7 +34,7 @@ async def async_setup_entry(
     data = entry.runtime_data
     coordinator = data["coordinator"]
     client = data["client"]
-    in_map = coordinator.input_channel_map
+    cover_inputs = coordinator.cover_input_channels
 
     entities: list[CoverEntity] = []
     for (mod_class, mod_index), info in coordinator.module_info.items():
@@ -52,7 +52,7 @@ async def async_setup_entry(
                 if cover_base.endswith(suffix):
                     cover_base = cover_base[: -len(suffix)]
                     break
-            in_entry = in_map.get(cover_base.lower(), {})
+            in_entry = cover_inputs.get((mod_index, pair), {})
             in_up = in_entry.get("up")
             in_down = in_entry.get("down")
             entities.append(

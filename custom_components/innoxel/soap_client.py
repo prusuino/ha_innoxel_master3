@@ -85,14 +85,21 @@ class _DigestAuth:
     challenge (realm, nonce). The challenge stays valid for further requests,
     each with a higher nonce count, so only the first request and one after
     the master has dropped the nonce cost a second round trip.
+
+    The worker threads of a client share one instance. `lock` is held by a
+    thread for as long as it renews the challenge, request included: the
+    others wait with their next request and then use the new challenge.
     """
 
     def __init__(self, username: str, password: str) -> None:
         self._username = username
         self._password = password
-        self._lock = threading.Lock()
+        # re-entrant: update() and header() are also called while renewing
+        self.lock = threading.RLock()
         self._challenge: dict[str, str] | None = None
         self._nc = 0
+        # counts the challenges taken, to tell whether it is still the same one
+        self._generation = 0
 
     def update(self, www_authenticate: str | None) -> bool:
         """Take the challenge of a 401 answer. False if it is not a usable digest challenge."""
@@ -107,17 +114,29 @@ class _DigestAuth:
         algorithm = challenge.get("algorithm", "MD5").upper()
         if not challenge.get("nonce") or algorithm.removesuffix("-SESS") not in _HASHES:
             return False
-        with self._lock:
+        with self.lock:
             self._challenge = challenge
             self._nc = 0
+            self._generation += 1
         return True
+
+    @property
+    def generation(self) -> int:
+        """Changes with every challenge taken."""
+        with self.lock:
+            return self._generation
 
     def header(self, method: str, uri: str) -> str | None:
         """Authorization header for the next request, None before the first challenge."""
-        with self._lock:
+        return self.header_and_generation(method, uri)[0]
+
+    def header_and_generation(self, method: str, uri: str) -> tuple[str | None, int]:
+        """The header for the next request and the generation of the challenge it is made from."""
+        with self.lock:
             challenge = self._challenge
+            generation = self._generation
             if challenge is None:
-                return None
+                return None, generation
             self._nc += 1
             nc = f"{self._nc:08x}"
 
@@ -152,7 +171,7 @@ class _DigestAuth:
             parts.append(f'opaque="{challenge["opaque"]}"')
         if qop_auth:
             parts += ["qop=auth", f"nc={nc}", f'cnonce="{cnonce}"']
-        return "Digest " + ", ".join(parts)
+        return "Digest " + ", ".join(parts), generation
 
 
 def _sync_soap_call(url: str, auth: _DigestAuth, action: str, body: str) -> str:
@@ -167,29 +186,25 @@ def _sync_soap_call(url: str, auth: _DigestAuth, action: str, body: str) -> str:
     uri = urllib.parse.urlsplit(url).path or "/"
 
     _LOGGER.debug("SOAP %s", action)
-    # At most two requests: the first with the kept challenge (or, on the very
-    # first call, without credentials), the second with the challenge of the
-    # 401 answer. A 401 to that second one means the credentials are wrong.
-    for attempt in (1, 2):
+
+    def send() -> tuple[str | None, int, str | None]:
+        """One request: (answer, generation of the challenge used, challenge of a 401)."""
         req = urllib.request.Request(url, data=soap, method="POST")
         req.add_header("Content-Type", 'text/xml; charset="utf-8"')
         req.add_header("soapaction", f"{SOAP_NS}#{action}")
-        authorization = auth.header("POST", uri)
+        authorization, generation = auth.header_and_generation("POST", uri)
         if authorization:
             req.add_header("Authorization", authorization)
         try:
             with _OPENER.open(req, timeout=_REQUEST_TIMEOUT) as r:
                 result: str = r.read().decode("utf-8", errors="replace")
                 _LOGGER.debug("SOAP %s -> HTTP %s, body=%s", action, r.status, result[:80])
-                return result
+                return result, generation, None
         except urllib.error.HTTPError as exc:
             if exc.code == 401:
-                usable = auth.update(exc.headers.get("WWW-Authenticate"))
+                challenge: str | None = exc.headers.get("WWW-Authenticate")
                 exc.close()
-                if attempt == 1 and usable:
-                    continue
-                _LOGGER.error("SOAP %s rejected with HTTP 401: invalid username or password", action)
-                raise InnoxelAuthError(f"HTTP 401 on {action}") from exc
+                return None, generation, challenge or ""
             # Whoever made the request reports the failure (the coordinators
             # once, a command as an error of the action); logged as an error
             # here, a master that is down would fill the log every second.
@@ -198,7 +213,38 @@ def _sync_soap_call(url: str, auth: _DigestAuth, action: str, body: str) -> str:
         except Exception as exc:
             _LOGGER.debug("SOAP %s error: %s", action, exc)
             raise
-    raise InnoxelAuthError(f"HTTP 401 on {action}")  # pragma: no cover
+
+    # Normally one request, with the kept challenge. On the very first call
+    # it goes out without credentials.
+    answer, generation, challenge = send()
+    if answer is not None:
+        return answer
+
+    # HTTP 401: the master carried out nothing and sent a challenge, so the
+    # request is repeated, commands too. One thread at a time does that, and
+    # the others do not send meanwhile. A 401 is not yet a wrong password:
+    # - another thread may have renewed the challenge while this request was
+    #   on its way; it is then repeated with the kept one;
+    # - a request of another thread that was on its way with the old nonce
+    #   may have made the master replace the challenge this thread just got.
+    #   That happens once per other thread at most, they wait after it.
+    # Only when challenges this thread received itself and used at once were
+    # rejected more often than that, the credentials are wrong.
+    rejected = 0
+    fresh = False
+    with auth.lock:
+        while True:
+            if auth.generation == generation:
+                if fresh:
+                    rejected += 1
+                if rejected >= _MAX_WORKERS or not auth.update(challenge):
+                    break
+                fresh = True
+            answer, generation, challenge = send()
+            if answer is not None:
+                return answer
+    _LOGGER.error("SOAP %s rejected with HTTP 401: invalid username or password", action)
+    raise InnoxelAuthError(f"HTTP 401 on {action}")
 
 
 class InnoxelSoapClient:

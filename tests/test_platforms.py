@@ -16,7 +16,7 @@ from custom_components.innoxel import cover as cover_module
 from custom_components.innoxel import switch as switch_module
 from custom_components.innoxel.const import DOMAIN
 
-from .common import ENTRY_ID, FakeClient, call, faked_master, get_entity, make_entry, refresh, setup_master
+from .common import ENTRY_ID, FakeClient, call, faked_master, get_entity, make_entry, module, refresh, setup_master
 
 P = "innoxel_master_3_"
 
@@ -584,3 +584,79 @@ async def test_status_outputs_valves_alarms_weather_and_bus_supply(hass: HomeAss
     assert state("wetterstation_sensor_fehler").state == "on"
     assert state("raumklima_2_alarm").state == "unknown"
     assert state("raumklima_2_ventil").state == "unknown"
+
+
+# --- cover: pairing with the virtual input channels -------------------------
+
+def _motor(index: int, *names: str) -> str:
+    channels = {}
+    for pair, name in enumerate(names):
+        channels[pair * 2] = f"{name} auf"
+        channels[pair * 2 + 1] = f"{name} ab"
+    return module("masterOutModule", index, channels, name=f"Motor {index}", description="Motor 4 x 230 VAC")
+
+
+def _virtual(index: int, *names: str) -> str:
+    channels = {}
+    for pair, name in enumerate(names):
+        channels[pair * 2] = f"{name} auf"
+        channels[pair * 2 + 1] = f"{name} ab"
+    return module("masterInModule", index, channels, name="Virtuell", description="Virtuell")
+
+
+async def _setup_blinds(hass: HomeAssistant, *modules: str) -> FakeClient:
+    client = FakeClient()
+    client.identity_modules = list(modules)
+    await setup_master(hass, client)
+    client.calls.clear()
+    return client
+
+
+async def test_a_blind_is_not_paired_with_the_keys_of_its_neighbour(hass: HomeAssistant, enable_custom_integrations) -> None:
+    """"Storen Büro 1" has no keys of its own: the keys of "Storen Büro 2" would move the wrong blind."""
+    client = await _setup_blinds(hass, _motor(2, "Storen Büro 1", "Storen Büro 2"), _virtual(174, "Storen Büro 2"))
+    await call(hass, "cover", "open_cover", f"cover.{P}o02_k0_storen_buro_1")
+    assert client.commands() == [("trigger_out_module", 2, 0, "set"), ("trigger_out_module", 2, 0, "clear")]
+    client.calls.clear()
+    await call(hass, "cover", "open_cover", f"cover.{P}o02_k1_storen_buro_2")
+    assert client.commands() == [("trigger_in_module", 174, 0, "autoImpulse")]
+
+
+async def test_a_blind_is_not_paired_with_keys_of_another_number(hass: HomeAssistant, enable_custom_integrations) -> None:
+    """Also when the other blind is not on a motor module of its own."""
+    client = await _setup_blinds(hass, _motor(2, "Storen Büro 1"), _virtual(174, "Storen Büro 2"))
+    await call(hass, "cover", "close_cover", f"cover.{P}o02_k0_storen_buro_1")
+    assert client.commands() == [("trigger_out_module", 2, 1, "set"), ("trigger_out_module", 2, 1, "clear")]
+
+
+async def test_keys_with_exactly_the_name_of_the_blind_win(hass: HomeAssistant, enable_custom_integrations) -> None:
+    """"Bad OG" contains every word of "Bad" too, and comes first in the configuration."""
+    client = await _setup_blinds(hass, _motor(2, "Bad"), _virtual(174, "Bad OG", "Bad"))
+    await call(hass, "cover", "open_cover", f"cover.{P}o02_k0_bad")
+    assert client.commands() == [("trigger_in_module", 174, 2, "autoImpulse")]
+
+
+async def test_two_blinds_of_the_same_name_do_not_share_the_keys(hass: HomeAssistant, enable_custom_integrations) -> None:
+    client = await _setup_blinds(hass, _motor(2, "Storen Büro"), _motor(3, "Storen Büro"), _virtual(174, "Storen Büro"))
+    await call(hass, "cover", "open_cover", f"cover.{P}o02_k0_storen_buro")
+    assert client.commands() == [("trigger_in_module", 174, 0, "autoImpulse")]
+    client.calls.clear()
+    await call(hass, "cover", "open_cover", f"cover.{P}o03_k0_storen_buro")
+    assert client.commands() == [("trigger_out_module", 3, 0, "set"), ("trigger_out_module", 3, 0, "clear")]
+
+
+# --- cover: what is remembered of a travel -----------------------------------
+
+async def test_the_other_direction_after_the_travel_time_starts_a_travel(hass: HomeAssistant, enable_custom_integrations) -> None:
+    entry, client = await setup_master(hass)
+    blind = f"cover.{P}o02_k0_stube_sud"
+    entity = get_entity(hass, blind)
+    await call(hass, "cover", "open_cover", blind)
+    entity._last_move_ts -= cover_module._MOVE_TIMEOUT + 5
+    await call(hass, "cover", "close_cover", blind)
+    assert entity._last_direction == "down"
+    await call(hass, "cover", "stop_cover", blind)
+    assert client.commands() == [
+        ("trigger_in_module", 174, 0, "autoImpulse"), ("trigger_in_module", 174, 1, "autoImpulse"),
+        ("trigger_in_module", 174, 1, "autoImpulse"),
+    ]
